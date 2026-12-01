@@ -1,0 +1,26 @@
+.env
+*.iso
+assets/
+generated/
+external/
+_install/
+_run/
+.venv/
+*.img
+*.xex
+*.xexhdr
+*.xexp
+/TU_*
+runtime/build/
+tools/**/*.exe
+tools/**/*.obj
+tools/**/*.res
+__pycache__/
+*.pyc
+docs/build_*.log
+/fresh/
+/dist/
+tools/installer/*.zip
+
+# Blacklist 360: both discs + title update dumps
+assets/
