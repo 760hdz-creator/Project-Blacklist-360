@@ -11,6 +11,13 @@ Game dumps (user dumps them later on 2026-12-01). Drop them here, nothing in ass
 - assets/disc2/  extracted disc 2 (ISO or files)
 - assets/tu/     title update, if any
 
+## Done before dumps (2026-12-01 evening)
+- Copied from G:\Project Zero @09fda70 (read only): runtime/ (tracked files), tools/, config/pz_*.toml
+  (templates, Conviction values), external/ (XenonRecomp built, XenosRecomp, UnleashedRecomp, SDL, ffmpeg, ...;
+  git-ignored). runtime/CMakeLists: exe now "blacklist", pz_trace.cpp (Conviction guest hooks) not built,
+  fov.cpp kept (overlay) but its GNames address is Conviction's. module.cpp image base/size/entry = Conviction
+  values, marked TODO: set from the Blacklist XEX header.
+
 ## Plan (once dumps are in)
 1. Find the executable(s): which disc holds default.xex, what disc 2 holds (install content vs play disc),
    how the game asks for the disc swap (xam/xboxkrnl imports, content mount calls).
