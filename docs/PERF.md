@@ -39,6 +39,24 @@ from the Tracy GitHub releases). Or connect the GUI to a running game instead of
 Tools build (once): `scratch/build_tracy_tools.bat` builds `tracy-capture` and `tracy-csvexport` from
 `external/tracy` (needs `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` with CMake 4, for Tracy's freetype).
 
+### Fixed routes
+
+`SCDA_AUTOPRESS="<frame>:<button>[=<value>][:<frames>],..."` (or `SCDA_AUTOPRESS=@route.txt`, one entry per
+line) plays a pad script keyed to guest frame numbers, so a route plays out the same at any fps, and it ignores the
+real pad, keyboard and mouse. Buttons A B X Y START BACK UP DOWN LEFT RIGHT LB RB, sticks LX LY RX RY (value
+-1..1), triggers LT RT (0..1). Example: `120:START,300:A,400:LY=1:600` (press Start at frame 120, A at 300, hold
+the left stick forward from frame 400 for 600 frames). `bench.sh` passes the variable through:
+
+```
+SCDA_AUTOPRESS=@routes/mission1.txt sh tools/bench.sh m1_before 60
+```
+
+### Readable names
+
+`python -I tools/guest_names.py out/perf/<name>.txt` (or any log, Tracy CSV export, `SCDA_PROFILE` output)
+rewrites `sub_8XXXXXXX` and known `0x8XXXXXXX` function addresses as `sub_8XXXXXXX[Name]`, using the names
+`tools/name_transfer.py` carried over from the PS3 build.
+
 ## First result (test bed: this runtime + Conviction's lifted code, 2026-12-01)
 
 60 s from boot: 29.8 fps average, 1% low 15.5, p50 33.1 ms; 2 hitches at load (448 ms, 64 ms).
@@ -47,7 +65,5 @@ prime place to look for CPU time once Blacklist runs.
 
 ## Next
 
-- A fixed, scripted route (pad input by time) so runs compare like for like.
-- Guest-aware names: map hot host functions back to guest functions with the names from
-  `tools/name_transfer.py`.
+- Record real routes per mission once Blacklist runs (routes/*.txt).
 - GPU timing zones (Tracy D3D11 now, Vulkan for the Linux port).
