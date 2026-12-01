@@ -18,6 +18,15 @@ Game dumps (user dumps them later on 2026-12-01). Drop them here, nothing in ass
   fov.cpp kept (overlay) but its GNames address is Conviction's. module.cpp image base/size/entry = Conviction
   values, marked TODO: set from the Blacklist XEX header.
 
+- tools/ps3_fingerprints.py: PS3 names + string anchors -> out/ps3_fingerprints.json (62,096 named PS3 functions,
+  20,276 named with strings; reads G:\Project Blacklist read only, ~20 s).
+- tools/name_transfer.py IMAGE generated/ppc_func_mapping.cpp: lis/addi string refs per 360 function, matched to
+  PS3 functions by rare shared strings -> out/ps3_names.json. Test on Conviction (different game, same engine):
+  2,692 named, spot check sane (GetPrivateStaticClass by class string, Havok, Scaleform). Expect far more on
+  Blacklist 360 itself. Then wire the names into the runtime's crash/profiler symbolizer.
+- tools/disc_merge.py DISC1 DISC2 --out assets/game: XDVDFS image or folder each; case-insensitive merge, clashes
+  set aside + reported, lists every .xex. Tested on the Conviction ISO (dry run) + folders.
+
 ## Plan (once dumps are in)
 1. Find the executable(s): which disc holds default.xex, what disc 2 holds (install content vs play disc),
    how the game asks for the disc swap (xam/xboxkrnl imports, content mount calls).
