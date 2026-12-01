@@ -16,6 +16,7 @@
 #include <thread_context.h>
 #include <title.h>
 #include <watchdog.h>
+#include <perf.h>
 
 constexpr uint32_t X_STATUS_SUCCESS = 0;
 constexpr uint32_t X_STATUS_TIMEOUT = 0x102;
@@ -156,6 +157,7 @@ static DWORD WINAPI GuestThreadMain(void* p)
     InitThreadContext(*ctx, s.cpu, s.id, s.stackSize);
     WatchdogRegisterThread(s.id, ctx);
     TitleThreadRegister(s.id);
+    { static char names[256][24]; char* n = names[s.id & 255]; snprintf(n, 24, "guest %u", s.id); BL_THREAD_NAME(n); }
     // XAPI threads start in the startup thunk: startup(entry, context).
     uint32_t target = s.startup ? s.startup : s.entry;
     ctx->r3.u64 = s.startup ? s.entry : s.context;

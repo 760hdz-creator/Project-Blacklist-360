@@ -21,6 +21,7 @@
 #include <gpu_state.h>
 #include <pm4.h>
 #include <runtime.h>
+#include <perf.h>
 
 enum : uint32_t
 {
@@ -664,6 +665,7 @@ void CommandProcessorStart()
     {
         CpStats st{};
         RuntimeLog("[thread] command processor host %lu\n", GetCurrentThreadId());
+        BL_THREAD_NAME("gpu command processor");
         bool trace = getenv("SCDA_TRACE_CP") != nullptr;
         DWORD lastReport = GetTickCount();
         for (;;)
@@ -700,7 +702,13 @@ void CommandProcessorStart()
             }
             uint64_t before = st.packets;
             static bool idle = false;
-            if (!CommandProcessorTick(&st) || st.packets == before)
+            bool ticked;
+            {
+                BL_ZONE_C("cp tick", BL_COLOR_GPU);
+                ticked = CommandProcessorTick(&st);
+            }
+            BL_PLOT("cp packets", st.packets - before);
+            if (!ticked || st.packets == before)
             {
                 if (!idle)
                     TimelineEvent('S');

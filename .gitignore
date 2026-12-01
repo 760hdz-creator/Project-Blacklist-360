@@ -25,3 +25,5 @@ tools/installer/*.zip
 # Blacklist 360: both discs + title update dumps
 assets/
 out/
+scratch/
+runtime/build_conv/

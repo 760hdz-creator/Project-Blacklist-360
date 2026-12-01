@@ -13,6 +13,7 @@
 #include <runtime.h>
 #include <prompts.h>
 #include <settings.h>
+#include <perf.h>
 
 constexpr uint32_t X_STATUS_SUCCESS = 0;
 constexpr uint32_t X_STATUS_INVALID_HANDLE = 0xC0000008;
@@ -257,6 +258,7 @@ SCDA_IMPORT(NtOpenFile)
 // NtReadFile(Handle, Event, ApcRoutine, ApcContext, IoStatusBlock*, Buffer, Length, ByteOffset*)
 SCDA_IMPORT(NtReadFile)
 {
+    BL_ZONE_C("file read", BL_COLOR_IO);
     HANDLE h = HostFile(ctx.r3.u32);
     uint32_t iosb = ctx.r7.u32, buffer = ctx.r8.u32, length = ctx.r9.u32, pOffset = ctx.r10.u32;
     if (h == INVALID_HANDLE_VALUE)

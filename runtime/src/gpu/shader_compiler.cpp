@@ -13,6 +13,7 @@
 #include <gpu/draw_state.h>
 #include <gpu/shader_compiler.h>
 #include <gpu/xenos/translate.h>
+#include <perf.h>
 
 // Bump when the translator or shader_common changes: old disk entries are then ignored.
 static constexpr uint32_t kTranslatorVersion = 24; // v24: sky nudge only for w > 0 (behind-camera vertices); v22: user clip planes (v21: far-only sky depth nudge in XenosViewport; v20: PRED_SET_INV 1 -> 0)
@@ -83,6 +84,7 @@ static void StoreCached(const ShaderBlob& blob, const std::filesystem::path& pat
 
 static void Compile(const ShaderBlob& blob, CompiledShader& out)
 {
+    BL_ZONE_C("shader compile", BL_COLOR_SHADER);
     g_compileCount++;
     const char* stage = blob.type == ShaderType::Pixel ? "ps" : "vs";
     TranslateResult t = TranslateShader(blob);

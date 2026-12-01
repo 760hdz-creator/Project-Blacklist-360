@@ -20,6 +20,7 @@
 #include <gpu/xenos/translate.h>
 #include <gpu_state.h>
 #include <runtime.h>
+#include <perf.h>
 
 namespace
 {
@@ -3605,7 +3606,12 @@ void D3D11Renderer::Present(const Frame& frame)
             Dump(m_backDumpPath, tex.Get());
         m_backDumpPath.clear();
     }
-    HRESULT hr = m_swapChain->Present(m_vsync ? 1 : 0, 0);
+    HRESULT hr;
+    {
+        BL_ZONE_C("present", BL_COLOR_PRESENT);
+        hr = m_swapChain->Present(m_vsync ? 1 : 0, 0);
+    }
+    BL_FRAME();
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
     {
         printf("[d3d11] device lost (0x%08lX, reason 0x%08lX): recreating\n", (unsigned long)hr, (unsigned long)m_device->GetDeviceRemovedReason());

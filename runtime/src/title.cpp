@@ -8,6 +8,7 @@
 #include <runtime.h>
 #include <title.h>
 #include <watchdog.h>
+#include <perf.h>
 
 namespace
 {
@@ -94,6 +95,7 @@ TitleImportScope::~TitleImportScope()
 
 DWORD TitleWait(DWORD count, const HANDLE* handles, bool waitAll, DWORD ms, bool alertable)
 {
+    BL_ZONE_C("guest wait", BL_COLOR_WAIT);
     if (!t_self)
         return WaitForMultipleObjectsEx(count, handles, waitAll, ms, alertable);
     // Wait-any with room for the stop event: one wait. Wait-all (or 64 handles): 50 ms slices.

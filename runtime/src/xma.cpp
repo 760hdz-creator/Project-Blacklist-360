@@ -25,6 +25,7 @@
 #include <runtime.h>
 #include "xma_decoder.h"
 #include "xma_frames.h"
+#include <perf.h>
 
 namespace
 {
@@ -118,6 +119,7 @@ const uint8_t* InputPacket(uint32_t c, uint32_t n)
 // as if the hardware stalled).
 bool DecodeFrame(uint32_t c, Decode& d)
 {
+    BL_ZONE_C("xma decode", BL_COLOR_AUDIO);
     if (!d.stream)
         return false;
     uint32_t cur = Get(c, kCurBuffer);

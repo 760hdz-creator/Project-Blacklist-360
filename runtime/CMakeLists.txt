@@ -8,6 +8,12 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(SCDA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(XENON_ROOT "${SCDA_ROOT}/external/XenonRecomp")
 set(GENERATED "${SCDA_ROOT}/generated")
+# BL_GENERATED=<dir>: lifted code from elsewhere, e.g. G:/Project Zero/generated (Conviction) as a test bed
+# for runtime-only work (perf kit) before Blacklist's own lift exists. Leave empty for the real build.
+set(BL_GENERATED "" CACHE PATH "Use this generated/ dir instead of ../generated")
+if(BL_GENERATED)
+    set(GENERATED "${BL_GENERATED}")
+endif()
 
 # SHA-256 of the TU3 flat image generated/ was recompiled from (tools/xex_dump).
 file(STRINGS "${SCDA_ROOT}/config/expected_image.txt" SCDA_EXPECTED_IMAGE_SHA256 LIMIT_COUNT 1)
@@ -115,6 +121,16 @@ add_executable(scda
 # Blacklist 360: pz_trace.cpp (Conviction guest hooks) is not built either; fov.cpp stays (overlay uses it, its
 # GNames address 0x82F284D4 is Conviction's: re-find for Blacklist before the FOV option is turned on).
 set_target_properties(scda PROPERTIES OUTPUT_NAME blacklist)
+# BL_TRACY=ON: Tracy profiler client (external/tracy v0.11.1, BSD-3) + the BL_ZONE/BL_FRAME/... markers of
+# include/perf.h. OFF (default): the markers compile to nothing. Connect tracy-profiler (same version) while the
+# game runs; TRACY_ON_DEMAND = no cost until a profiler connects. docs/PERF.md.
+option(BL_TRACY "Build with the Tracy profiler client" OFF)
+if(BL_TRACY)
+    target_sources(scda PRIVATE "${SCDA_ROOT}/external/tracy/public/TracyClient.cpp")
+    target_include_directories(scda PRIVATE "${SCDA_ROOT}/external/tracy/public")
+    target_compile_definitions(scda PRIVATE BL_TRACY TRACY_ENABLE TRACY_ON_DEMAND)
+    target_link_libraries(scda PRIVATE ws2_32)
+endif()
 target_include_directories(scda PRIVATE include src)
 target_link_libraries(scda PRIVATE scda_ppc scda_imgui scda_sdl gdiplus winhttp shell32 bcrypt dbghelp winmm d3d11 dxgi d3dcompiler xinput synchronization xaudio2 scda_xma)
 # Recompiled code runs on the host stack; the main guest thread recurses deeply.
