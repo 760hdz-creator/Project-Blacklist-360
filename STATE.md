@@ -5,7 +5,21 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## RESUME HERE (2026-12-02 ~5:50 AM): WORLD RENDERS (boot36, out/shots36/grid.png)
+## RESUME HERE (2026-12-02 ~12:00 PM): prologue renders correctly and plays at ~24-30 fps
+- boot48 (out/shots48/fgrid.png): culvert/tunnel with red light, fire-lit Vic, flag, palms, rocks, HUD prompts;
+  band GONE. Last fix: translator v29 PS depth export (oDepth was a local: depth restore wrote quad z 0).
+- Fix chain today: MmMapIoSpace -> XMA hooks -> column tiles -> fresh l3d visibility port (PS memexport + Hi-Z
+  pyramid) -> fresh correctness ports (exp bias etc.) -> CP/IRQ latency (4.9 -> 23.7 fps) -> single-level depth
+  fetch = level 0 -> PS depth export.
+- Next: (1) Skip Introduction crash (ProcessPostAsyncLevelLoading sub_82800368 -> sub_83307E10 null read) to
+  reach the Paladin hub / mission 1; (2) play further into the prologue (autopress route) for new blockers;
+  (3) perf: ~71 partial frames per frame (GetData round trips), renderer 50% busy; (4) audio check
+  (SCDA_DUMP_AUDIO); (5) remotes still not created (ask user: GitLab + forge + GitHub + homepage card).
+- Tests: tools/run_test.py (2nd monitor else minimized; use scda_frame_*.bmp dumps), route
+  SCDA_AUTOPRESS="850:A,9200:A,9800:A,10400:A,11500:A,12500:A,14000:A,16500:A,19500:A" reaches gameplay ~frame 27000
+  (~650 s). Tracy: sh scratch/trace_gameplay.sh.
+
+## OLD (2026-12-02 ~5:50 AM): WORLD RENDERS (boot36, out/shots36/grid.png)
 - cb3c402 (fresh port: PS memexport + Hi-Z pyramid + point size + param-gen) fixed it: prologue creek scene
   (palms, bank, fire, sparks, Sam's legs), draws/frame 230 -> 1400. Visibility PS dac9a31abf0a7dc1 /
   f588ac8fc23e8d59 write ~600-900 bytes per pass to phys 0x031D4000/0x031DC000/0x031E4000.
