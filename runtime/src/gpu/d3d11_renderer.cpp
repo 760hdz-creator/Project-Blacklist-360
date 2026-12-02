@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -451,6 +452,12 @@ struct DrawResources
         std::vector<ComPtr<ID3D11ShaderResourceView>> mipSrv;
         std::vector<ComPtr<ID3D11UnorderedAccessView>> mipUav;
         uint32_t width = 0, height = 0;
+        // Level 0 at the internal scale (no max), bound for single-level k_24_8 fetches: the shadow
+        // maps. The pyramid's guest-size level 0 made Scale 2-4 shadows 880x880 blocky.
+        ComPtr<ID3D11Texture2D> full;
+        ComPtr<ID3D11ShaderResourceView> fullSrv;
+        ComPtr<ID3D11UnorderedAccessView> fullUav;
+        uint32_t fullW = 0, fullH = 0;
     };
     std::unordered_map<uint32_t, DepthPyramid> depthPyramids;
     // PS memexport window (MemExport, translate.cpp): UAV u7 over guest physical [exportBase, +exportBytes),
@@ -592,6 +599,7 @@ struct DrawResources
         bool destSwap = false;   // RB_COPY_DEST_INFO bit 24: red and blue swapped in memory
         uint32_t version = 0;    // bumped by each copy into texture
         uint64_t lastCopy = 0;   // resolveSerial at the last copy into texture
+        uint64_t lastCopyFrame = ~0ull; // m_presented at the last copy (tile continuations: same frame only)
         uint64_t guestHash = 0;  // SCDA_TRACE_STALE: guest bytes under the texture after the last copy
         uint64_t checkedAt = ~0ull; // SCDA_TRACE_STALE: presented frame of the last hash check
         uint64_t staleSince = 0;    // SCDA_TRACE_STALE: presented frame + 1 the change was seen, 0 = fresh
@@ -1215,6 +1223,11 @@ static ID3D11ShaderResourceView* CubeView(ID3D11Device* device, ID3D11DeviceCont
                 char name[96];
                 snprintf(name, sizeof(name), "\\%08X_%u_%ux%u_face%u.bmp", t.physical, t.format, t.width, t.height, face);
                 WriteBmp(dumpDir + std::string(name), texels, t.width, t.height);
+                std::vector<uint32_t> alpha(texels.size()); // _a: alpha as grey (RGBM cubes keep the intensity there)
+                for (size_t i = 0; i < texels.size(); i++)
+                    alpha[i] = (texels[i] >> 24) * 0x010101u | 0xFF000000u;
+                snprintf(name, sizeof(name), "\\%08X_%u_%ux%u_face%u_a.bmp", t.physical, t.format, t.width, t.height, face);
+                WriteBmp(dumpDir + std::string(name), alpha, t.width, t.height);
             }
         }
     }
@@ -1659,6 +1672,10 @@ static bool EdramOverwrittenByOther(const RegisterFile& regs)
     return false;
 }
 
+// Raw z of the current draw's vertex 0 (SnapshotVertexDword dword 2), set before BindRegisterState;
+// NaN when unknown.
+static float g_aliasQuadZ = NAN;
+
 static void AliasedClearColor(const RegisterFile& regs, float rgba[4])
 {
     rgba[0] = rgba[1] = rgba[2] = rgba[3] = 0.0f;
@@ -1685,6 +1702,14 @@ static void AliasedClearColor(const RegisterFile& regs, float rgba[4])
     lastAuto = int(overwritten);
     if ((rawZ || overwritten) && !(regs[0x2206] & 0x20))
         zo = 0.0f;
+    // Conviction: the clear quad's own z when VTE has no z scale/offset (bits 4-5; the clears' 0x300):
+    // the depth the console writes. Its shadow-mask clear (EDRAM 0, 4x 520x288, z 1.5e-5 = D24 0xFF,
+    // stencil ref 0xFF) leaves dword 0xFFFF = (1, 1, 0, 0); the vertex colour says the same. The
+    // z-offset rule above (SC:DA Kinshasa tuning) gave (1, 0, 0, 0): every G-channel shadow light
+    // fully shadowed = the black light volumes. SCDA_ALIAS_ZO=1: old rule (A/B).
+    static const bool aliasZo = getenv("SCDA_ALIAS_ZO") != nullptr;
+    if (!aliasZo && !(regs[0x2206] & 0x30) && std::isfinite(g_aliasQuadZ))
+        zo = g_aliasQuadZ;
     const double depth = std::clamp(double(zo), 0.0, 1.0);
     uint32_t d24;
     if ((regs[kRegRbDepthInfo] >> 16) & 1) // D24FS8: 20e4 float (4-bit exponent, bias 15, 20-bit mantissa)
@@ -1750,6 +1775,11 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
             }
         }
     }
+    // SCDA_TRACE_BIND=1: on SCDA_TRACE_RESOLVE frames, each draw's target keys and whether RT0 / depth exist.
+    static const bool traceBind = getenv("SCDA_TRACE_BIND") != nullptr;
+    if (traceBind && TraceResolveFrame(m_presented))
+        RuntimeLog("[bind] keys %08X %08X %08X %08X z %08X count %u rt0 %d targets %zu/%zu\n", keys[0], keys[1], keys[2], keys[3], keys[4], count,
+            int(rtvs[0] != nullptr), r.colorTargets.size(), r.depthTargets.size());
     if (!r.bound || !std::equal(keys, keys + 5, r.boundKeys))
     {
         m_context->OMSetRenderTargets(count, rtvs, DepthTargetFor(m_device, m_context, r, keys[4]));
@@ -1925,7 +1955,9 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
         if (t.format == 22 || t.format == 23)
             if (auto z = r.depthPyramids.find(t.physical & 0x1FFFF000); z != r.depthPyramids.end() && z->second.srv)
             {
-                srvs[slot] = z->second.srv.Get();
+                // SCDA_SHADOW_NATIVE=1: single-level fetches read the guest-size pyramid level 0 (old).
+                static const bool shadowNative = getenv("SCDA_SHADOW_NATIVE") != nullptr;
+                srvs[slot] = !shadowNative && t.mipMaxLevel == 0 && z->second.fullSrv ? z->second.fullSrv.Get() : z->second.srv.Get();
                 continue;
             }
         // A resolve target: guest memory there does not hold the image, the host copy does.
@@ -2246,6 +2278,27 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
         if (!((texSlots | texSlots >> 16) >> slot & 1)) // sampler = fetch slot & 15
             continue;
         HostSampler hs = DecodeSampler(regs, slot);
+        // One mip level (minLod == maxLod) with a linear mag and a point min filter (Conviction's DOF / bloom
+        // upsampling of its 260x144 and 520x288 buffers): min follows mag. Which one applies depends on the
+        // derivative LOD, and the translated shaders sample inside loops and branches, where derivatives are
+        // undefined: NVIDIA then took the point (minify) path and the depth of field came out in hard blocks
+        // (AMD kept linear). With one level, the min filter changes nothing else. SCDA_STRICT_MINMAG=1: off.
+        static const bool strictMinMag = getenv("SCDA_STRICT_MINMAG") != nullptr;
+        if (!strictMinMag && hs.minLod == hs.maxLod && (hs.filter & 0x14) == 0x04)
+            hs.filter |= 0x10;
+        // SCDA_TRACE_SAMPLERS=1: each (filter, texture size, format, lod range) once.
+        static const bool traceSamplers = getenv("SCDA_TRACE_SAMPLERS") != nullptr;
+        if (traceSamplers)
+        {
+            static std::mutex m;
+            static std::set<uint64_t> seen;
+            const uint32_t f1 = regs[kRegFetchConstants + slot * 6 + 1], f2 = regs[kRegFetchConstants + slot * 6 + 2];
+            const uint64_t key = (uint64_t(hs.filter) << 56) | (uint64_t(f1 & 0x3F) << 48) | (uint64_t(f2 & 0x03FFFFFF) << 8) | (hs.minLod << 4) | hs.maxLod;
+            std::lock_guard l(m);
+            if (seen.insert(key).second && seen.size() < 400)
+                RuntimeLog("[sampler] slot %u filter %02X fmt %u %ux%u lod %u-%u base %08X\n", slot, hs.filter, f1 & 0x3F, (f2 & 0x1FFF) + 1,
+                    ((f2 >> 13) & 0x1FFF) + 1, hs.minLod, hs.maxLod, f1 & 0xFFFFF000);
+        }
         // Anisotropy: the guest's, raised to the settings minimum when min and mag are linear (with
         // linear or point mips: floor and wall materials often use point mips and blurred at grazing
         // angles without it). Screen-aligned passes have an isotropic footprint, so AF leaves them.
@@ -2554,6 +2607,42 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
                     std::bit_cast<float>(r.regs[kRegAluConstants + c * 4 + 1]), std::bit_cast<float>(r.regs[kRegAluConstants + c * 4 + 2]),
                     std::bit_cast<float>(r.regs[kRegAluConstants + c * 4 + 3]), r.regs[kRegAluConstants + c * 4], r.regs[kRegAluConstants + c * 4 + 1],
                     r.regs[kRegAluConstants + c * 4 + 2], r.regs[kRegAluConstants + c * 4 + 3]);
+        // SCDA_TRACE_VFETCH=<slot>,<dwords>: those VS draws also log vertex fetch constant <slot> (2 dwords at
+        // kRegFetchConstants + 2 * slot) and the first <dwords> dwords it points at, from the draw's memory snapshot.
+        if (static const char* vf = getenv("SCDA_TRACE_VFETCH"); vf && std::find(traceVscList.begin(), traceVscList.end(), d.vs->hash) != traceVscList.end())
+        {
+            unsigned slot = 0, dwords = 0;
+            if (sscanf(vf, "%u,%u", &slot, &dwords) == 2 && slot < 96)
+            {
+                const uint32_t f0 = r.regs[kRegFetchConstants + slot * 2], f1 = r.regs[kRegFetchConstants + slot * 2 + 1];
+                const uint32_t pa = f0 & 0x1FFFFFFCu;
+                // The draw's own snapshot of guest memory (what the VS reads); live memory is reused by then.
+                const uint8_t* src = nullptr;
+                for (uint32_t index : d.memory)
+                    if (index < frame.memory.size())
+                    {
+                        const Frame::Snapshot& snap = frame.memory[index];
+                        const uint32_t base = uint32_t(snap.key >> 32), bytes = uint32_t(snap.key);
+                        if (pa >= base && pa + dwords * 4 <= base + bytes)
+                            src = snap.Bytes().data() + (pa - base);
+                    }
+                RuntimeLog("[rtrace]   vfetch%u %08X %08X -> %08X, index offset %u%s\n", slot, f0, f1, pa, r.regs[0x2102] & 0xFFFFFF,
+                    src ? "" : " (no snapshot)");
+                std::string line;
+                for (uint32_t i = 0; src && i < dwords && i < 256; i++)
+                {
+                    const uint32_t v = _byteswap_ulong(*reinterpret_cast<const uint32_t*>(src + i * 4)); // big-endian guest dword
+                    char buf[48];
+                    snprintf(buf, sizeof(buf), " %08X(%g)", v, std::bit_cast<float>(v));
+                    line += buf;
+                    if (i % 11 == 10 || i + 1 == dwords)
+                    {
+                        RuntimeLog("[rtrace]    v%s\n", line.c_str());
+                        line.clear();
+                    }
+                }
+            }
+        }
         // SCDA_TRACE_PS=<ps hash hex>[,..]: draws with one of those PS also log PS c0-c7 and blend control.
         static const std::vector<uint64_t> tracePsList = []
         {
@@ -2564,7 +2653,7 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         }();
         const bool tracePs = std::find(tracePsList.begin(), tracePsList.end(), d.ps->hash) != tracePsList.end();
         if (tracePs)
-            for (uint32_t c : { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 15u, 16u, 20u, 21u, 22u, 23u, 220u, 225u, 229u, 230u, 231u, 232u, 245u, 246u, 247u, 248u, 249u, 250u, 253u, 254u })
+            for (uint32_t c : { 0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 15u, 16u, 20u, 21u, 22u, 23u, 33u, 39u, 40u, 44u, 45u, 46u, 47u, 48u, 49u, 50u, 51u, 52u, 53u, 54u, 55u, 56u, 57u, 58u, 59u, 60u, 150u, 251u, 252u, 220u, 225u, 229u, 230u, 231u, 232u, 245u, 246u, 247u, 248u, 249u, 250u, 253u, 254u })
             {
                 auto f = [&](uint32_t i) { return std::bit_cast<float>(r.regs[kRegAluConstants + 1024 + c * 4 + i]); };
                 RuntimeLog("[rtrace]   ps c%u %g %g %g %g blend %08X\n", c, f(0), f(1), f(2), f(3), r.regs[0x2201]);
@@ -2613,16 +2702,16 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
                     std::string vs;
                     for (uint32_t v = 0; (v + 1) * 28 <= snap.Bytes().size() && v < 4; v++)
                     {
-                        char buf[96];
-                        float xyz[3];
-                        for (uint32_t k = 0; k < 3; k++)
+                        char buf[160];
+                        float xyz[7]; // dwords 3-6: a clear's colour float4
+                        for (uint32_t k = 0; k < 7; k++)
                         {
                             uint32_t w;
                             memcpy(&w, &snap.Bytes()[v * 28 + k * 4], 4);
                             w = _byteswap_ulong(w);
                             memcpy(&xyz[k], &w, 4);
                         }
-                        snprintf(buf, sizeof(buf), " (%g %g %g)", xyz[0], xyz[1], xyz[2]);
+                        snprintf(buf, sizeof(buf), " (%g %g %g | %g %g %g %g)", xyz[0], xyz[1], xyz[2], xyz[3], xyz[4], xyz[5], xyz[6]);
                         vs += buf;
                     }
                     RuntimeLog("[rtrace]   snapshot %08X +%u B:%s\n", uint32_t(snap.key >> 32), uint32_t(snap.key), vs.c_str());
@@ -2634,15 +2723,15 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
                     RuntimeLog("[rtrace]   vfetch0 %08X %08X\n", s0, s1);
                     for (uint32_t v = 0; vb0 && GuestRangeReadable(vb0, 4 * 28) && v < 4; v++)
                     {
-                        float xyz[3];
-                        for (uint32_t k = 0; k < 3; k++)
+                        float xyz[7]; // position + the clear colour (float4 at dword 3)
+                        for (uint32_t k = 0; k < 7; k++)
                         {
                             uint32_t w;
                             memcpy(&w, vb0 + v * 28 + k * 4, 4);
                             w = _byteswap_ulong(w);
                             memcpy(&xyz[k], &w, 4);
                         }
-                        RuntimeLog("[rtrace]   s0v%u %g %g %g\n", v, xyz[0], xyz[1], xyz[2]);
+                        RuntimeLog("[rtrace]   s0v%u %g %g %g | %g %g %g %g\n", v, xyz[0], xyz[1], xyz[2], xyz[3], xyz[4], xyz[5], xyz[6]);
                     }
                 }
                 // The vertices the first indices reference (or 0-7 for auto-indexed draws).
@@ -2785,6 +2874,7 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
     if (r.stateDirty || (texSlots & ~r.lastTexSlots))
     {
         r.lastTexSlots = r.stateDirty ? texSlots : r.lastTexSlots | texSlots;
+        g_aliasQuadZ = DepthOnlyOverwritesColor(r.regs) ? SnapshotVertexDword(d, frame, r.regs, 2) : NAN;
         BindRegisterState(r.regs, r.lastTexSlots);
         r.stateDirty = false;
     }
@@ -2983,8 +3073,21 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
                 m_lastSkipped++;
                 return;
             }
+            // The snapshot must be this draw's range: 07_LincolnMemorial (2026-11-04) read past a
+            // snapshot's end here (host heap fault). Skip and log instead of crashing.
+            const auto& snap = frame.memory[d.indexSnapshot];
+            if (snap.Bytes().size() < d.indexBytes || snap.key != MemoryRangeKey({ d.indexBase & 0x1FFFFFFF, d.indexBytes }))
+            {
+                static std::atomic<int> logged{0};
+                if (logged++ < 20)
+                    RuntimeLog("[skip] frame %llu index snapshot %d mismatch: key %016llX size %zu, draw ib %08X bytes %u (memory %zu)\n",
+                        m_presented, d.indexSnapshot, (unsigned long long)snap.key, snap.Bytes().size(), d.indexBase, d.indexBytes,
+                        frame.memory.size());
+                m_lastSkipped++;
+                return;
+            }
             indices.resize(d.indexBytes);
-            SwapIndices(frame.memory[d.indexSnapshot].Bytes().data(), d.indexBytes, d.indexEndian, indices.data());
+            SwapIndices(snap.Bytes().data(), d.indexBytes, d.indexEndian, indices.data());
             count = std::min(d.indexCount, d.indexBytes / (d.index32 ? 4 : 2));
             // SCDA_DUMP_STRIPS=<dir>,<present>: every DMA triangle strip with primitive reset in that present,
             // as <dir>/d<draw>_<vs>.idx (u32 indices, reset value as is), for offline winding analysis.
@@ -3451,6 +3554,42 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                     lw = std::max(lw / 2, 1u);
                     lh = std::max(lh / 2, 1u);
                 }
+                // Full-scale level 0 (block = MSAA samples only): what single-level fetches bind.
+                const uint32_t fw = w * scale, fh = h * scale;
+                if (scale > 1 && (z.fullW != fw || z.fullH != fh || !z.full))
+                {
+                    z.full = nullptr; z.fullSrv = nullptr; z.fullUav = nullptr; z.fullW = z.fullH = 0;
+                    D3D11_TEXTURE2D_DESC fd{};
+                    fd.Width = fw;
+                    fd.Height = fh;
+                    fd.MipLevels = fd.ArraySize = 1;
+                    fd.Format = DXGI_FORMAT_R32_FLOAT;
+                    fd.SampleDesc.Count = 1;
+                    fd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+                    if (SUCCEEDED(m_device->CreateTexture2D(&fd, nullptr, &z.full)) &&
+                        SUCCEEDED(m_device->CreateShaderResourceView(z.full.Get(), nullptr, &z.fullSrv)) &&
+                        SUCCEEDED(m_device->CreateUnorderedAccessView(z.full.Get(), nullptr, &z.fullUav)))
+                        z.fullW = fw, z.fullH = fh;
+                    else
+                        z.full = nullptr, z.fullSrv = nullptr, z.fullUav = nullptr;
+                }
+                if (scale == 1)
+                    z.full = nullptr, z.fullSrv = nullptr, z.fullUav = nullptr, z.fullW = z.fullH = 0;
+                if (z.fullUav)
+                {
+                    const int32_t q[8] = { int32_t(scale) * (res.hasRect ? std::max(res.rect[0], 0) : 0), int32_t(scale) * (res.hasRect ? std::max(res.rect[1], 0) : 0),
+                        0, 0, int32_t(layout.samplesX), int32_t(layout.samplesY), 0, 0 };
+                    m_context->UpdateSubresource(r.saturateRect.Get(), 0, nullptr, q, 0, 0);
+                    ID3D11ShaderResourceView* srv = zsrv->second.Get();
+                    ID3D11UnorderedAccessView* uav = z.fullUav.Get();
+                    m_context->CSSetShaderResources(0, 1, &srv);
+                    m_context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+                    m_context->Dispatch((fw + 7) / 8, (fh + 7) / 8, 1);
+                    srv = nullptr;
+                    uav = nullptr;
+                    m_context->CSSetShaderResources(0, 1, &srv);
+                    m_context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+                }
                 static uint32_t logged;
                 if (logged++ < 6)
                     RuntimeLog("[resolve] depth pyramid %08X %ux%u (%zu levels) at +%u,%u from depth key %08X\n", base, w, h, z.mipUav.size(), dx, dy, depthKey);
@@ -3544,7 +3683,12 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
         auto dstIt = r.resolved.end();
         for (auto it = r.resolved.begin(); it != r.resolved.end(); ++it)
         {
-            if (!(it->first < base && it->second.rowBytes && it->second.format == sd.Format && it->second.width == ResolveWidth(res)))
+            // Only a texture copied in this frame: predicated tiles resolve back to back. A dead texture from
+            // an earlier frame can span a new allocation (fresh 5ea91f4: menu after a mission went invisible).
+            // SCDA_RESOLVE_ANY_FRAME=1: old behaviour.
+            static const bool anyFrame = getenv("SCDA_RESOLVE_ANY_FRAME") != nullptr;
+            if (!(it->first < base && it->second.rowBytes && it->second.format == sd.Format && it->second.width == ResolveWidth(res) &&
+                    (anyFrame || it->second.lastCopyFrame == m_presented)))
                 continue;
             const uint32_t off = base - it->first, bpp = it->second.rowBytes / it->second.width;
             const uint32_t tileBytes = 32 * 32 * bpp, tilesPerRow = (it->second.width + 31) / 32;
@@ -3680,6 +3824,7 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                 m_lastResolved++;
                 dst.version++;
                 dst.lastCopy = ++r.resolveSerial;
+                dst.lastCopyFrame = m_presented;
                 // SCDA_RESOLVE_WRITEBACK=1: small resolves also written to guest memory (experimental: tiling/
                 // endian unverified, readback stalls).
                 // =<n>: the texel limit (1 = 4096).

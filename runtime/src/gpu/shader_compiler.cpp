@@ -16,7 +16,7 @@
 #include <perf.h>
 
 // Bump when the translator or shader_common changes: old disk entries are then ignored.
-static constexpr uint32_t kTranslatorVersion = 27; // v27: tx_coord_denorm (fresh 081f0f3), colour exp bias + tfetch exp_adjust (fresh 4ffcc99); v26: PS memexport (MemExport, u7 window), param-gen integer pixel for memexport PS; v25: VS memexport log; v25: memory export (eA/eM# -> g_MemExportLog u7); v24: sky nudge only for w > 0 (behind-camera vertices); v22: user clip planes (v21: far-only sky depth nudge in XenosViewport; v20: PRED_SET_INV 1 -> 0)
+static constexpr uint32_t kTranslatorVersion = 28; // v28: fresh v33-v35 (setp_*_push, vfetch index floor, X3511 loop fallback), cube direction, light list; v27: tx_coord_denorm (fresh 081f0f3), colour exp bias + tfetch exp_adjust (fresh 4ffcc99); v26: PS memexport (MemExport, u7 window), param-gen integer pixel for memexport PS; v25: VS memexport log; v25: memory export (eA/eM# -> g_MemExportLog u7); v24: sky nudge only for w > 0 (behind-camera vertices); v22: user clip planes (v21: far-only sky depth nudge in XenosViewport; v20: PRED_SET_INV 1 -> 0)
 static constexpr uint32_t kCacheMagic = 0x53444353; // "SCDS"
 
 struct CacheHeader
@@ -105,6 +105,18 @@ static void Compile(const ShaderBlob& blob, CompiledShader& out)
     }
     std::string err;
     out.bytecode = CompileHlsl(t.hlsl, blob.type == ShaderType::Pixel, &err);
+    // A loop fxc cannot unroll because it holds gradient samples (X3511, X3570): compile again as a
+    // real loop with mip-0 samples. Three Conviction PS (Market, Museum) failed without it
+    // (climb/vault prompt drawn as a white box, 2026-11-04).
+    if (out.bytecode.empty() && (err.find("X3511") != std::string::npos || err.find("X3570") != std::string::npos))
+    {
+        std::string err2;
+        out.bytecode = CompileHlsl("#define SCDA_LOOP_FALLBACK\n" + t.hlsl, blob.type == ShaderType::Pixel, &err2);
+        if (!out.bytecode.empty())
+            RuntimeLog("[shader] %016llx.%s: compiled with the loop fallback (mip-0 samples)\n", (unsigned long long)blob.hash, stage);
+        else
+            err += "\nloop fallback: " + err2;
+    }
     out.ok = !out.bytecode.empty();
     if (!out.ok)
     {

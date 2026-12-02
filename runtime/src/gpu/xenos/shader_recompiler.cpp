@@ -215,8 +215,12 @@ void ShaderRecompiler::recompile(const VertexFetchInstruction& instr, uint32_t a
         const int expAdjust = oldSign ? 0 : int(instr.expAdjust);
         if (expAdjust)
             out += "(";
-        print("FetchVertex({}, r{}.{}, {}, {}, {}, {}, {})", instr.constIndex * 3 + instr.constIndexSelect,
-            uint32_t(instr.srcRegister), kComp[instr.srcSwizzle & 3], int32_t(instr.offset), uint32_t(instr.stride),
+        // The float index is floored unless the instruction rounds it (is_index_rounded, Xenia
+        // dxbc_shader_translator_fetch). Always rounding read the next record for Conviction's particle
+        // quads (index = vertex id * 0.25: corners 2 and 3 of each quad joined the next particle -> the
+        // hard-edged light wedges at the 01_Market lamps).
+        print("FetchVertex({}, floor(r{}.{}{}), {}, {}, {}, {}, {})", instr.constIndex * 3 + instr.constIndexSelect,
+            uint32_t(instr.srcRegister), kComp[instr.srcSwizzle & 3], instr.isIndexRounded ? " + 0.5" : "", int32_t(instr.offset), uint32_t(instr.stride),
             uint32_t(instr.format), uint32_t(isSigned ? 1 : 0), uint32_t(instr.numFormatAll ? 0 : 1));
         if (expAdjust)
             print(" * {})", std::ldexp(1.0, expAdjust));
@@ -477,6 +481,8 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
         SCALAR_CONSTANT_1
     };
 
+    // Setp*Push read fixed lanes (Xenia ucode.h): p0 from src.w, the result from src.x.
+    uint32_t laneOverride = 0, pushConstStart = 0;
     auto op = [&](size_t operand)
         {
             size_t reg = 0;
@@ -624,7 +630,7 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
                     break;
 
                 default:
-                    mask = instr.vectorWriteMask != 0 ? instr.vectorWriteMask : 0b1;
+                    mask = laneOverride ? laneOverride : instr.vectorWriteMask != 0 ? instr.vectorWriteMask : 0b1;
                     break;
                 }
 
@@ -758,7 +764,10 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
     if (instr.vectorOpcode >= AluVectorOpcode::SetpEqPush && instr.vectorOpcode <= AluVectorOpcode::SetpGePush)
     {
         indent();
+        laneOverride = 0b1000;
+        pushConstStart = rawConstOperand;
         print("p0 = {} == 0.0 && {} ", op(VECTOR_0), op(VECTOR_1));
+        laneOverride = 0;
 
         switch (instr.vectorOpcode)
         {
@@ -905,12 +914,17 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
         case AluVectorOpcode::Cube:
             // The direction is the whole first source: a register, or (select 0) a float constant
             // (water PS d5defa8e: c255; printing it as r255 failed the compile and skipped the draw).
-            if (instr.src1Select)
-                print("cube(r{}, cubeMapData)", instr.src1Register);
-            else
-                print("cube({}[{}{}], cubeMapData)", isPixelShader ? "g_PSConstants" : "g_VSConstants", instr.src1Register,
-                    instr.const0Relative ? (instr.constAddressRegisterRelative ? " + a0" : " + aL") : "");
+            // The direction is (z, w, x) of the SWIZZLED source (Xenia: operand .z_xy; usual form
+            // src0.zzxy gives the register's xyz). The raw register dropped a non-default swizzle:
+            // harbour water PS 65474598 sampled the cube's -Z face instead of the sky (brown water).
+        {
+            const uint32_t savedLanes = laneOverride;
+            laneOverride = 0b1111;
+            const std::string src = op(VECTOR_0);
+            laneOverride = savedLanes;
+            print("cube(float4(({}).zwx, 0.0), cubeMapData)", src);
             break;
+        }
 
         case AluVectorOpcode::Max4:
             print("max4({})", op(VECTOR_0));
@@ -920,8 +934,20 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
         case AluVectorOpcode::SetpNePush:
         case AluVectorOpcode::SetpGtPush:
         case AluVectorOpcode::SetpGePush:
-            print("p0 ? 0.0 : {} + 1.0", op(VECTOR_0));
+        {
+            // dest = (src0.x == 0 && src1.x <op> 0) ? 0 : src0.x + 1, independent of p0 (src.w).
+            const char* cmp = instr.vectorOpcode == AluVectorOpcode::SetpEqPush ? "==" : instr.vectorOpcode == AluVectorOpcode::SetpNePush ? "!="
+                : instr.vectorOpcode == AluVectorOpcode::SetpGtPush ? ">" : ">=";
+            laneOverride = 0b0001;
+            const uint32_t constAfter = rawConstOperand;
+            rawConstOperand = pushConstStart; // same operands as the p0 line: same relative flags
+            const std::string s0 = op(VECTOR_0);
+            const std::string s1 = op(VECTOR_1);
+            rawConstOperand = constAfter;
+            laneOverride = 0;
+            print("({0} == 0.0 && {1} {2} 0.0) ? 0.0 : {0} + 1.0", s0, s1, cmp);
             break;
+        }
 
         case AluVectorOpcode::KillEq:
             print("any({} == {})", op(VECTOR_0), op(VECTOR_1));
@@ -1760,7 +1786,7 @@ void ShaderRecompiler::recompileBody(const be<uint32_t>* code, uint32_t shaderSi
         out += "\n\tuint pc = 0;\n";
         if (needsLoop)
         {
-            out += "\twhile (true)\n";
+            out += "\tSCDA_LOOP_ATTR while (true)\n"; // [loop] only in the X3511 fallback (translate.cpp)
             out += "\t{\n";
         }
     }
@@ -1971,6 +1997,22 @@ void ShaderRecompiler::recompileBody(const be<uint32_t>* code, uint32_t shaderSi
                 {
                     if (vertexFetch.opcode == FetchOpcode::VertexFetch)
                     {
+                        // vfetch_mini reuses the previous vfetch_full's source register, fetch
+                        // constant, stride and index rounding (Xenia ParseVertexFetchInstruction);
+                        // its own fields there are not meaningful (stride read as 0: every vertex got
+                        // vertex 0's data).
+                        if (vertexFetch.isMiniFetch)
+                        {
+                            vertexFetch.srcRegister = lastFullFetch.srcRegister;
+                            vertexFetch.srcRegisterAm = lastFullFetch.srcRegisterAm;
+                            vertexFetch.srcSwizzle = lastFullFetch.srcSwizzle;
+                            vertexFetch.constIndex = lastFullFetch.constIndex;
+                            vertexFetch.constIndexSelect = lastFullFetch.constIndexSelect;
+                            vertexFetch.stride = lastFullFetch.stride;
+                            vertexFetch.isIndexRounded = lastFullFetch.isIndexRounded;
+                        }
+                        else
+                            lastFullFetch = vertexFetch;
                         recompile(vertexFetch, address + i);
                     }
                     else

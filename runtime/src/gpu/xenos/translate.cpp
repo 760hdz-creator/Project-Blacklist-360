@@ -124,6 +124,12 @@ TextureCube<float4> g_TexCube[32] : register(t64);
 ByteAddressBuffer g_Memory : register(t96); // guest physical memory from address 0
 SamplerState g_Samp[16] : register(s0);
 
+#ifdef SCDA_LOOP_FALLBACK
+#define SCDA_LOOP_ATTR [loop]
+#else
+#define SCDA_LOOP_ATTR
+#endif
+
 float2 Dims2D(Texture2D<float4> t)
 {
     uint w, h;
@@ -154,7 +160,9 @@ void MemExport(float4 eA, float4 eM)
 #endif
 
 // Vertex shaders have no derivatives: sample mip 0 (SCDA_VERTEX is defined by CompileHlsl).
-#ifdef SCDA_VERTEX
+// SCDA_LOOP_FALLBACK (second compile, shader_compiler.cpp): fxc could not unroll a loop holding
+// gradient samples (X3511/X3570); the dispatcher is then a real [loop] and samples take mip 0.
+#if defined(SCDA_VERTEX) || defined(SCDA_LOOP_FALLBACK)
 #define SAMPLE(tex, s, c) tex.SampleLevel(s, c, 0)
 #else
 #define SAMPLE(tex, s, c) tex.Sample(s, c)
@@ -238,7 +246,7 @@ float4 FetchVertex(uint slot, float index, int offset, uint stride, uint format,
     uint4 g = g_Fetch[slot >> 1];
     uint2 fc = (slot & 1) ? g.zw : g.xy;
     uint endian = fc.y & 3;
-    uint addr = (fc.x & 0x1FFFFFFC) + (uint(max(index, 0.0) + 0.5) * stride + uint(offset)) * 4;
+    uint addr = (fc.x & 0x1FFFFFFC) + (uint(max(index, 0.0)) * stride + uint(offset)) * 4; // index: floored/rounded by the caller
     uint4 d;
     d.x = SwapDword(g_Memory.Load(addr), endian);
     d.y = SwapDword(g_Memory.Load(addr + 4), endian);
