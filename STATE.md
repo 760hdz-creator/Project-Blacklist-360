@@ -16,6 +16,14 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   from Gear page provider sub_824CCC40 (lr 824CCC8C, through XAPI VirtualAlloc sub_834E3F00), never freed.
   Guest title MB timeline: 250 (menus) -> 688 at ~320 s (campaign load, > a real 360's 512 MB!) -> 697 gameplay
   -> 868 on skip -> OOM. So the campaign-load burst is inflated by our emulation. boot53 = SCDA_TRACE_MEM to 420 s.
+- boot54 (page-aligned allocs): usage grew MORE (855 MB gameplay, 963 at OOM): Blacklist sizes its pools to
+  what allocation allows. boot55 SCDA_TITLE_MEM_MB=470: the campaign load itself crashes (same null sort) ->
+  the game does not survive allocation failure; on a console the load fits in 512 MB, so our live total is
+  inflated or the game reads a budget we report wrongly. Frees: 392 MB release / 79 MB decommit (boot53).
+  MmQueryStatistics called ~8700x (avail pages ~53k at load). Ideas: (a) MM_STATISTICS TitleTotalVirtualMemoryBytes
+  (we say 0x2FFE0000 like Xenia) / avail drive the pool size; (b) give 4 KB allocations their own region below
+  0x40000000 as Xenia's v00000000 heap (more space); (c) find who holds the 690 MB (Gear page provider
+  sub_824CCC40 callers) and why the console version needs less.
 - Next: (1) Skip Introduction crash (ProcessPostAsyncLevelLoading sub_82800368 -> sub_83307E10 null read) to
   reach the Paladin hub / mission 1; (2) play further into the prologue (autopress route) for new blockers;
   (3) perf: ~71 partial frames per frame (GetData round trips), renderer 50% busy; (4) audio check
