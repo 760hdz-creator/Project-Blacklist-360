@@ -27,6 +27,13 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   screen COLUMNS (640 + 560); tile 1 resolve base = +0x14000 (20 macro tiles). Was rejected into an orphan
   texture. Now placed at x offset. boot21: stripes gone, in-engine cinematic at 24000 full width (shots21).
   Still: frame 30000 = sky band, black below, no HUD. boot22 = SCDA_DUMP_DRAWS=draws,6 on 30000 (shots22).
+- boot22-24 (~11:55 PM): frame 30000 draws only sky + post (no world draws in RT0 dumps). Not occlusion
+  (SCDA_QUERY_ALL_VISIBLE=1 same 232 draws). START at 31000 opens the pause menu "BLACKLIST ZERO / GAME PAUSED /
+  Skip Introduction" (shots24/grid.png): we are IN the mission, its intro still running; UI renders.
+  Level data = S_AFB_Global_00..04 (+ 54 MB _m.ass), all open OK. Side lead: assets/game/Content/0000000000000000/
+  555308B6/00000002/EE6A... (3 GB STFS, disc 2 DLC: Campaign Part 2 / HD textures) but content.cpp is
+  folder-based and "enumerate device 0 type 2 -> 0 items". boot25: START, A (skip intro), A, look/move (shots25).
+  Autopress syntax: "frame:BUTTON[:frames]" or "frame:RY=-0.8:60".
 - Old next: check [xma] / audio actually decodes (SCDA_TRACE_XMA=1).
 
 ## OLD (2026-12-01 ~8:50 PM): opening cinematic plays, then black "Loading data" forever
