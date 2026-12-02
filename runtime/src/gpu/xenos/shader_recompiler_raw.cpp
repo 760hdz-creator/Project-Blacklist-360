@@ -29,8 +29,12 @@ void ShaderRecompiler::recompileRaw(const be<uint32_t>* code, uint32_t shaderSiz
         for (uint32_t i = 0; i < kInterpolators; i++)
             interpolators.emplace(i, fmt::format("oT[{}]", i));
         interpolators.emplace(uint32_t(ExportRegister::VSPointSizeEdgeFlagKillVertex), "oPts");
-        for (uint32_t i = 32; i <= 36; i++)
+        // Memory export: eA = 32, eM0..eM4 = 33..37. File-scope statics so the main wrapper
+        // (translate.cpp) can flush them after the body, whichever return it took.
+        for (uint32_t i = 32; i <= 37; i++)
             interpolators.emplace(i, fmt::format("oMemExport{}", i));
+        for (uint32_t i = 32; i <= 37; i++)
+            println("static float4 oMemExport{};", i);
 
         out += "void main(in uint iVertexId : SV_VertexID,\n";
         out += "\tout float4 oPos : SV_Position,\n";
@@ -40,8 +44,8 @@ void ShaderRecompiler::recompileRaw(const be<uint32_t>* code, uint32_t shaderSiz
         out += "\toPos = 0.0;\n";
         println("\t[unroll] for (uint t = 0; t < {}; t++) oT[t] = 0.0;", kInterpolators);
         out += "\toPts = 0.0;\n";
-        for (uint32_t i = 32; i <= 36; i++)
-            println("\tfloat4 oMemExport{} = 0.0;", i);
+        for (uint32_t i = 32; i <= 37; i++)
+            println("\toMemExport{} = asfloat(0x7FA0BEEFu).xxxx; // not written", i);
         // Xenos: r0.x holds the vertex index on entry.
         out += "\tfloat4 r0 = float4(float(iVertexId), 0.0, 0.0, 0.0);\n";
     }

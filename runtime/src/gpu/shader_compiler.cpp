@@ -16,7 +16,7 @@
 #include <perf.h>
 
 // Bump when the translator or shader_common changes: old disk entries are then ignored.
-static constexpr uint32_t kTranslatorVersion = 24; // v24: sky nudge only for w > 0 (behind-camera vertices); v22: user clip planes (v21: far-only sky depth nudge in XenosViewport; v20: PRED_SET_INV 1 -> 0)
+static constexpr uint32_t kTranslatorVersion = 25; // v25: memory export (eA/eM# -> g_MemExportLog u7); v24: sky nudge only for w > 0 (behind-camera vertices); v22: user clip planes (v21: far-only sky depth nudge in XenosViewport; v20: PRED_SET_INV 1 -> 0)
 static constexpr uint32_t kCacheMagic = 0x53444353; // "SCDS"
 
 struct CacheHeader
@@ -227,6 +227,17 @@ std::bitset<96> ShaderVertexFetchSlots(const ShaderBlob& blob)
     auto it = slots.find(blob.hash);
     if (it == slots.end())
         it = slots.emplace(blob.hash, VertexFetchSlots(TranslateShader(blob).hlsl)).first;
+    return it->second;
+}
+
+bool ShaderUsesMemExport(const ShaderBlob& blob)
+{
+    static std::mutex mutex;
+    static std::unordered_map<uint64_t, bool> uses;
+    std::lock_guard lock(mutex);
+    auto it = uses.find(blob.hash);
+    if (it == uses.end())
+        it = uses.emplace(blob.hash, blob.type == ShaderType::Vertex && TranslateShader(blob).memexport).first;
     return it->second;
 }
 

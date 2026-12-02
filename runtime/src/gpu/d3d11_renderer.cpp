@@ -271,6 +271,20 @@ void main(uint3 id : SV_DispatchThreadID)
 }
 )HLSL";
 
+// Depth resolve source: the depth plane of a depth target as R32_FLOAT.
+static const char kDepthCopyCs[] = R"HLSL(
+Texture2D<float> src : register(t0);
+RWTexture2D<float> dst : register(u0);
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    uint w, h;
+    dst.GetDimensions(w, h);
+    if (id.x < w && id.y < h)
+        dst[id.xy] = src[id.xy];
+}
+)HLSL";
+
 // Rect lists: 3 corners per rectangle. The corner opposite the longest edge is the right angle;
 // the 4th corner (and its interpolators) is the other two minus it. Layout = translated VS output.
 static const char kRectListGs[] = R"HLSL(
@@ -361,6 +375,20 @@ struct DrawResources
     uint32_t anisotropy = 1; // settings minimum for linear-filtered textures
     std::unordered_map<uint32_t, ColorTarget> colorTargets;
     std::unordered_map<uint32_t, ComPtr<ID3D11DepthStencilView>> depthTargets;
+    std::unordered_map<uint32_t, ComPtr<ID3D11ShaderResourceView>> depthSrvs; // depth plane of each depth target
+    // Memory export (vertex shaders writing eA/eM#): the log the shader appends to (translate.cpp) and its
+    // CPU copy; MemExportEnd applies the records to guest memory after the draw. Null below 11_1.
+    ComPtr<ID3D11Buffer> memExportLog, memExportStaging;
+    ComPtr<ID3D11UnorderedAccessView> memExportUav;
+    // Depth resolves (RB_COPY_CONTROL copy_src_select 4): the depth plane copied to R32_FLOAT by depthCopyCs,
+    // then resolved like a colour target (Blacklist: Hi-Z pyramid the CPU reads back, scene depth for lighting).
+    struct DepthCopy
+    {
+        ColorTarget target; // texture + srv (no rtv)
+        ComPtr<ID3D11UnorderedAccessView> uav;
+    };
+    std::unordered_map<uint32_t, DepthCopy> depthCopies;
+    ComPtr<ID3D11ComputeShader> depthCopyCs;
     uint32_t boundKeys[5] = {}; // RT0-3 + depth keys bound now; ~0u = none
     bool bound = false;         // boundKeys valid (false after the blit or a new frame)
     ColorTarget* boundTargets[4] = {}; // RT0-3 of the last BindRegisterState (null = unused)
@@ -548,15 +576,16 @@ bool D3D11Renderer::Init(HWND hwnd, uint32_t width, uint32_t height, bool vsync,
     sd.SampleDesc.Count = 1;
     sd.Windowed = TRUE;
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+    // 11_1 first: vertex shaders with memory export need UAVs outside the pixel stage.
+    D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
     // SCDA_D3D_DEBUG=1: debug layer; its messages go to the runtime log after each frame.
     UINT flags = getenv("SCDA_D3D_DEBUG") ? D3D11_CREATE_DEVICE_DEBUG : 0;
-    HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, &level, 1,
+    HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels, 2,
         D3D11_SDK_VERSION, &sd, &m_swapChain, &m_device, nullptr, &m_context);
     if (FAILED(hr) && flags)
     {
         printf("[d3d11] debug layer unavailable (install Graphics Tools)\n");
-        hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &level, 1,
+        hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2,
             D3D11_SDK_VERSION, &sd, &m_swapChain, &m_device, nullptr, &m_context);
     }
     if (FAILED(hr))
@@ -630,6 +659,30 @@ bool D3D11Renderer::CreateDrawResources()
         if (zero.empty() || FAILED(m_device->CreatePixelShader(zero.data(), zero.size(), nullptr, &r->zeroPs)))
             printf("[d3d11] zero shader: %s\n", error.c_str());
     }
+    if (m_device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_1)
+    {
+        D3D11_BUFFER_DESC lb{};
+        lb.ByteWidth = 4u << 20;
+        lb.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        lb.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+        D3D11_UNORDERED_ACCESS_VIEW_DESC ud{};
+        ud.Format = DXGI_FORMAT_R32_TYPELESS;
+        ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+        ud.Buffer.NumElements = lb.ByteWidth / 4;
+        ud.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+        D3D11_BUFFER_DESC stb{};
+        stb.ByteWidth = lb.ByteWidth;
+        stb.Usage = D3D11_USAGE_STAGING;
+        stb.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(m_device->CreateBuffer(&lb, nullptr, &r->memExportLog)) ||
+            FAILED(m_device->CreateUnorderedAccessView(r->memExportLog.Get(), &ud, &r->memExportUav)) ||
+            FAILED(m_device->CreateBuffer(&stb, nullptr, &r->memExportStaging)))
+            r->memExportUav.Reset();
+    }
+    RuntimeLog("[d3d11] feature level %X, memory export %s\n", unsigned(m_device->GetFeatureLevel()), r->memExportUav ? "on" : "off");
+    auto dcs = CompileHlsl(kDepthCopyCs, "cs_5_0", &error);
+    if (dcs.empty() || FAILED(m_device->CreateComputeShader(dcs.data(), dcs.size(), nullptr, &r->depthCopyCs)))
+        printf("[d3d11] depth copy shader: %s\n", error.c_str()); // depth resolves then copy nothing
     auto cs = CompileHlsl(kSaturateCs, "cs_5_0", &error);
     D3D11_BUFFER_DESC rb{};
     rb.ByteWidth = 32;
@@ -763,13 +816,15 @@ static uint32_t WritebackBytes(DXGI_FORMAT host, uint32_t destFormat)
 // read them on the CPU (Conviction's auto-exposure luminance). Big ones stay host-only (readback
 // stalls the GPU). Rect in destination texels at scale 1.
 static void WriteBackResolve(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* texture, uint32_t physical,
-    const Resolve& res, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t dy)
+    const Resolve& res, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t dy, uint32_t dx = 0)
 {
     D3D11_TEXTURE2D_DESC td;
     texture->GetDesc(&td);
     const uint32_t destFormat = (res.destInfo >> 7) & 0x3F, endian = res.destInfo & 7;
     const bool swap = (res.destInfo >> 24) & 1;
-    const uint32_t bpp = WritebackBytes(td.Format, destFormat);
+    // A depth resolve (R32_FLOAT depth plane) goes to memory as D24S8: depth in bits 8-31, stencil 0.
+    const bool depth = ResolveFromDepth(res) && td.Format == DXGI_FORMAT_R32_FLOAT;
+    const uint32_t bpp = depth ? 4 : WritebackBytes(td.Format, destFormat);
     if (!bpp || td.SampleDesc.Count != 1)
         return;
     D3D11_TEXTURE2D_DESC sd = td;
@@ -789,9 +844,16 @@ static void WriteBackResolve(ID3D11Device* device, ID3D11DeviceContext* context,
     for (int32_t y = y0; y < y1; y++)
         for (int32_t x = x0; x < x1; x++)
         {
-            const uint32_t gy = uint32_t(y) + dy;
+            const uint32_t gy = uint32_t(y) + dy, gx = uint32_t(x) + dx;
             uint8_t t[16];
-            memcpy(t, (const uint8_t*)m.pData + size_t(gy) * m.RowPitch + size_t(x) * bpp, bpp);
+            memcpy(t, (const uint8_t*)m.pData + size_t(gy) * m.RowPitch + size_t(gx) * bpp, bpp);
+            if (depth)
+            {
+                float f;
+                memcpy(&f, t, 4);
+                const uint32_t d = uint32_t(std::clamp(f, 0.0f, 1.0f) * 16777215.0f + 0.5f) << 8;
+                memcpy(t, &d, 4);
+            }
             if (swap && bpp >= 4) // memory X = target Z
             {
                 const uint32_t c = bpp / 4;
@@ -810,9 +872,141 @@ static void WriteBackResolve(ID3D11Device* device, ID3D11DeviceContext* context,
                 }
                 memcpy(t + i, &v, 4);
             }
-            memcpy(guest + size_t(TiledTexelIndex(uint32_t(x), gy, pitch, log2)) * bpp, t, bpp);
+            memcpy(guest + size_t(TiledTexelIndex(gx, gy, pitch, log2)) * bpp, t, bpp);
         }
     context->Unmap(staging.Get(), 0);
+}
+
+// Memory export (Xenia xe_gpu_memexport_stream_t): eA.x = physical dword address | 1 << 30, eA.y = 2^23 +
+// element index, eA.z = endian (0-2) | format (8-13) | numeric format (16-18) | red/blue swap (19) | 0x4B0 << 20,
+// eA.w = 2^23 + element count. eM<k> goes to element index + k. Packing per format with red in the low bits,
+// then the endian swap per 32-bit word; written to guest memory in host byte order (as Xenia's shared memory).
+static uint32_t MemExportComponent(float f, uint32_t bits, uint32_t num)
+{
+    const double maxU = double((1ull << bits) - 1), maxS = double((1ull << (bits - 1)) - 1);
+    switch (num)
+    {
+    case 0: return uint32_t(std::clamp(double(f), 0.0, 1.0) * maxU + 0.5);                                   // unorm
+    case 1: return uint32_t(int32_t(std::lround(std::clamp(double(f), -1.0, 1.0) * maxS))) & uint32_t(maxU); // snorm
+    case 2: return uint32_t(std::clamp(double(f), 0.0, maxU) + 0.5);                                          // uint
+    case 3: return uint32_t(int32_t(std::lround(std::clamp(double(f), -maxS - 1, maxS)))) & uint32_t(maxU);  // sint
+    default:
+    {
+        if (bits == 32)
+            return std::bit_cast<uint32_t>(f);
+        const uint32_t x = std::bit_cast<uint32_t>(f), sign = (x >> 16) & 0x8000; // float16 (no denormals)
+        const int32_t e = int32_t((x >> 23) & 0xFF) - 127 + 15;
+        if (e <= 0)
+            return sign;
+        if (e >= 31)
+            return sign | 0x7C00;
+        return sign | (uint32_t(e) << 10) | ((x & 0x7FFFFF) >> 13);
+    }
+    }
+}
+
+static void MemExportApply(const uint32_t* rec)
+{
+    const uint32_t x = rec[0], y = rec[1], z = rec[2], w = rec[3], k = rec[4];
+    if ((x >> 30) != 1 || (y >> 23) != 0x96 || (z >> 23) != 0x96 || (w >> 23) != 0x96)
+    {
+        static int bad = 0;
+        if (bad++ < 8)
+            RuntimeLog("[memexport] bad eA %08X %08X %08X %08X\n", x, y, z, w);
+        return;
+    }
+    const uint32_t index = (y & 0x7FFFFF) + k, count = w & 0x7FFFFF;
+    if (index >= count)
+        return;
+    const uint32_t endian = z & 7, format = (z >> 8) & 0x3F, num = (z >> 16) & 7;
+    float m[4];
+    memcpy(m, rec + 5, 16);
+    if ((z >> 19) & 1)
+        std::swap(m[0], m[2]);
+    struct Fmt { uint8_t format, bits[4]; };
+    static const Fmt kFormats[] = {
+        { 2, { 8 } }, { 6, { 8, 8, 8, 8 } }, { 7, { 10, 10, 10, 2 } }, { 10, { 8, 8 } }, { 24, { 16 } }, { 25, { 16, 16 } },
+        { 26, { 16, 16, 16, 16 } }, { 30, { 16 } }, { 31, { 16, 16 } }, { 32, { 16, 16, 16, 16 } }, { 33, { 32 } },
+        { 34, { 32, 32 } }, { 35, { 32, 32, 32, 32 } }, { 36, { 32 } }, { 37, { 32, 32 } }, { 38, { 32, 32, 32, 32 } } };
+    const Fmt* f = nullptr;
+    for (const Fmt& e : kFormats)
+        if (e.format == format)
+            f = &e;
+    if (!f)
+    {
+        static uint64_t logged = 0;
+        if (!(logged & (1ull << format)))
+        {
+            logged |= 1ull << format;
+            RuntimeLog("[memexport] format %u unsupported (eA.z %08X)\n", format, z);
+        }
+        return;
+    }
+    const uint32_t numFmt = ((format >= 30 && format <= 32) || format >= 36) ? 7 : num;
+    uint32_t words[4] = {};
+    uint32_t bitPos = 0;
+    for (int c = 0; c < 4 && f->bits[c]; c++)
+    {
+        const uint32_t b = f->bits[c], v = MemExportComponent(m[c], b, numFmt);
+        words[bitPos / 32] |= (b == 32 ? v : (v & ((1u << b) - 1))) << (bitPos % 32);
+        bitPos += b;
+    }
+    const uint32_t bytes = std::max(1u, bitPos / 8), nWords = std::max(1u, bytes / 4);
+    for (uint32_t i = 0; i < nWords; i++)
+    {
+        uint32_t& v = words[i];
+        switch (endian)
+        {
+        case 1: v = ((v >> 8) & 0x00FF00FF) | ((v << 8) & 0xFF00FF00); break;
+        case 2: case 4: case 5: v = bytes == 2 ? (((v >> 8) & 0xFF) | ((v & 0xFF) << 8)) : (bytes == 1 ? v : _byteswap_ulong(v)); break;
+        case 3: v = (v >> 16) | (v << 16); break;
+        }
+    }
+    if (endian == 4)
+        for (uint32_t i = 0; i + 1 < nWords; i += 2)
+            std::swap(words[i], words[i + 1]);
+    if (endian == 5 && nWords == 4)
+        std::reverse(words, words + 4);
+    const uint32_t physical = ((x & 0x3FFFFFFF) << 2) + index * bytes;
+    if (uint8_t* guest = (uint8_t*)PhysicalPtr(physical))
+        memcpy(guest, words, bytes);
+}
+
+// Binds the export log (counter reset) for a vertex shader with memory export, after the draw's output
+// merger state is set: UAV slot 7 stays above the 4 colour targets.
+static void MemExportBegin(ID3D11DeviceContext* context, DrawResources& r, const DrawCall& d)
+{
+    if (!r.memExportUav || !d.vs || !ShaderUsesMemExport(*d.vs))
+        return;
+    const UINT zero[4] = {};
+    context->ClearUnorderedAccessViewUint(r.memExportUav.Get(), zero);
+    ID3D11UnorderedAccessView* uav = r.memExportUav.Get();
+    context->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL, nullptr, nullptr, 7, 1, &uav, nullptr);
+}
+
+// Reads the log back (synchronous: the title reads the exported words on the CPU after the frame's fence)
+// and applies it to guest memory. SCDA_TRACE_MEMEXPORT=1 logs the first draws.
+static void MemExportEnd(ID3D11DeviceContext* context, DrawResources& r, const DrawCall& d)
+{
+    if (!r.memExportUav || !d.vs || !ShaderUsesMemExport(*d.vs))
+        return;
+    ID3D11UnorderedAccessView* none = nullptr;
+    context->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL, nullptr, nullptr, 7, 1, &none, nullptr);
+    context->CopyResource(r.memExportStaging.Get(), r.memExportLog.Get());
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (FAILED(context->Map(r.memExportStaging.Get(), 0, D3D11_MAP_READ, 0, &m)))
+        return;
+    const uint32_t* log = (const uint32_t*)m.pData;
+    const uint32_t used = std::min<uint32_t>(log[0], (4u << 20) - 16) / 36;
+    for (uint32_t i = 0; i < used; i++)
+        MemExportApply(log + 4 + i * 9);
+    static const bool trace = getenv("SCDA_TRACE_MEMEXPORT") != nullptr;
+    static int traced = 0;
+    if (trace && traced++ < 40)
+        RuntimeLog("[memexport] vs %016llx records %u first eA %08X %08X %08X %08X k %u eM %08X %08X %08X %08X\n",
+            (unsigned long long)d.vs->hash, used, used ? log[4] : 0, used ? log[5] : 0, used ? log[6] : 0, used ? log[7] : 0,
+            used ? log[8] : 0, used ? log[9] : 0, used ? log[10] : 0, used ? log[11] : 0, used ? log[12] : 0);
+    context->Unmap(r.memExportStaging.Get(), 0);
 }
 
 static uint32_t ToUnorm8(float v) { return uint32_t(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); }
@@ -1078,13 +1272,24 @@ static ID3D11DepthStencilView* DepthTargetFor(ID3D11Device* device, ID3D11Device
     td.Width = EdramKeySamplePitch(key) * TargetScale(r, EdramKeySamplePitch(key));
     td.Height = EdramSampleRows(EdramKeySamplePitch(key)) * TargetScale(r, EdramKeySamplePitch(key));
     td.MipLevels = td.ArraySize = 1;
-    td.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
+    // Typeless so depth resolves can read the depth plane (depthSrvs).
+    td.Format = DXGI_FORMAT_R32G8X24_TYPELESS;
     td.SampleDesc.Count = 1;
-    td.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    td.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
     ComPtr<ID3D11Texture2D> tex;
     ComPtr<ID3D11DepthStencilView> dsv;
-    if (FAILED(device->CreateTexture2D(&td, nullptr, &tex)) || FAILED(device->CreateDepthStencilView(tex.Get(), nullptr, &dsv)))
+    ComPtr<ID3D11ShaderResourceView> srv;
+    D3D11_DEPTH_STENCIL_VIEW_DESC dd{};
+    dd.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
+    dd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    D3D11_SHADER_RESOURCE_VIEW_DESC vd{};
+    vd.Format = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
+    vd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    vd.Texture2D.MipLevels = 1;
+    if (FAILED(device->CreateTexture2D(&td, nullptr, &tex)) || FAILED(device->CreateDepthStencilView(tex.Get(), &dd, &dsv)) ||
+        FAILED(device->CreateShaderResourceView(tex.Get(), &vd, &srv)))
         return nullptr;
+    r.depthSrvs[key] = srv;
     context->ClearDepthStencilView(dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.0f, 0);
     return (r.depthTargets[key] = dsv).Get();
 }
@@ -2745,12 +2950,16 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
             m_context->IASetIndexBuffer(ib.Get(), wide ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT, 0);
         }
         TraceOutputMerger(r);
+        MemExportBegin(m_context, r, d);
         m_context->DrawIndexed(count, 0, 0);
+        MemExportEnd(m_context, r, d);
     }
     else
     {
         TraceOutputMerger(r);
+        MemExportBegin(m_context, r, d);
         m_context->Draw(d.indexCount, autoOffset);
+        MemExportEnd(m_context, r, d);
     }
     m_lastDrawn++;
     // SCDA_PIXEL_WATCH=<frame>,<x>,<y>: in that presented frame, after every draw, read RT0 at guest
@@ -2969,13 +3178,68 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
 {
     DrawResources& r = *m_draw;
     ColorTarget* source = ColorTargetFor(m_device, m_context, r, EdramColorKey(res.colorInfo, res.surfaceInfo));
+    // The copy source: the colour target, or for a depth resolve its depth plane as R32_FLOAT.
+    ColorTarget* copySource = ResolveFromDepth(res) ? nullptr : source;
+    if (ResolveFromDepth(res) && ResolveCopies(res) && r.depthCopyCs)
+    {
+        const uint32_t key = EdramDepthKey(res.depthInfo, res.surfaceInfo);
+        ID3D11DepthStencilView* dsv = DepthTargetFor(m_device, m_context, r, key);
+        auto srvIt = r.depthSrvs.find(key);
+        if (dsv && srvIt != r.depthSrvs.end())
+        {
+            ComPtr<ID3D11Resource> zres;
+            ComPtr<ID3D11Texture2D> ztex;
+            dsv->GetResource(&zres);
+            D3D11_TEXTURE2D_DESC zd{};
+            if (SUCCEEDED(zres.As(&ztex)))
+                ztex->GetDesc(&zd);
+            auto& copy = r.depthCopies[key];
+            if (zd.Width && (copy.target.width != zd.Width || copy.target.height != zd.Height))
+            {
+                copy = {};
+                D3D11_TEXTURE2D_DESC cd{};
+                cd.Width = zd.Width;
+                cd.Height = zd.Height;
+                cd.MipLevels = cd.ArraySize = 1;
+                cd.Format = DXGI_FORMAT_R32_FLOAT;
+                cd.SampleDesc.Count = 1;
+                cd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+                if (SUCCEEDED(m_device->CreateTexture2D(&cd, nullptr, &copy.target.texture)) &&
+                    SUCCEEDED(m_device->CreateShaderResourceView(copy.target.texture.Get(), nullptr, &copy.target.srv)) &&
+                    SUCCEEDED(m_device->CreateUnorderedAccessView(copy.target.texture.Get(), nullptr, &copy.uav)))
+                {
+                    copy.target.width = zd.Width;
+                    copy.target.height = zd.Height;
+                }
+                else
+                    copy = {};
+            }
+            if (copy.uav)
+            {
+                // The depth target may be bound as the DSV: unbind before reading it.
+                m_context->OMSetRenderTargets(0, nullptr, nullptr);
+                r.bound = false; r.srvShadow = false;
+                ID3D11ShaderResourceView* zsrv = srvIt->second.Get();
+                ID3D11UnorderedAccessView* uav = copy.uav.Get();
+                m_context->CSSetShader(r.depthCopyCs.Get(), nullptr, 0);
+                m_context->CSSetShaderResources(0, 1, &zsrv);
+                m_context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+                m_context->Dispatch((copy.target.width + 7) / 8, (copy.target.height + 7) / 8, 1);
+                zsrv = nullptr;
+                uav = nullptr;
+                m_context->CSSetShaderResources(0, 1, &zsrv);
+                m_context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+                copySource = &copy.target;
+            }
+        }
+    }
     if (TraceResolveFrame(m_presented))
         RuntimeLog("[rtrace] resolve @draw %u ctrl %08X src %08X surf %08X -> dest %08X fmt %u %ux%u rect %d %d %d %d info %08X\n", res.drawIndex, res.copyControl,
             res.colorInfo, res.surfaceInfo, res.destBase, (res.destInfo >> 7) & 0x3F, ResolveWidth(res), ResolveHeight(res), res.rect[0], res.rect[1],
             res.rect[2], res.rect[3], res.destInfo);
-    // shortcut: depth-source resolves copy nothing (the destination keeps its last copy, if any).
-    if (ResolveCopies(res) && source && !ResolveFromDepth(res))
+    if (ResolveCopies(res) && copySource)
     {
+        ColorTarget* source = copySource;
         // The resolve rect goes to the same position in the destination. A destination inside an
         // earlier resolve's texture (predicated tiling: one 32-row-aligned base per screen tile)
         // is written into that texture at the row the base advanced to.
@@ -3136,8 +3400,12 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                     const long long n = v ? atoll(v) : 0;
                     return uint64_t(n == 1 ? 4096 : std::max(n, 0ll));
                 }();
-                if (writebackMax && s == 1 && uint64_t(x1 - x0) * uint64_t(y1 - y0) <= writebackMax)
-                    WriteBackResolve(m_device, m_context, dst.texture.Get(), dstIt->first, res, x0, y0, x1, y1, hostDy);
+                // Depth resolves up to 512x256 always: Blacklist's CPU culls against its Hi-Z pyramid in memory.
+                // SCDA_DEPTH_WRITEBACK=<n>: that texel limit (0 = off).
+                static const uint64_t depthWritebackMax = getenv("SCDA_DEPTH_WRITEBACK") ? atoll(getenv("SCDA_DEPTH_WRITEBACK")) : 512 * 256;
+                const uint64_t limit = ResolveFromDepth(res) ? depthWritebackMax : writebackMax;
+                if (limit && s == 1 && uint64_t(x1 - x0) * uint64_t(y1 - y0) <= limit)
+                    WriteBackResolve(m_device, m_context, dst.texture.Get(), dstIt->first, res, x0, y0, x1, y1, hostDy, hostDx);
                 static const bool traceStale = getenv("SCDA_TRACE_STALE") != nullptr;
                 if (traceStale)
                 {
@@ -3352,6 +3620,8 @@ void D3D11Renderer::ApplyScale(uint32_t scale)
     m_context->OMSetRenderTargets(0, nullptr, nullptr);
     r.colorTargets.clear();
     r.depthTargets.clear();
+    r.depthSrvs.clear();
+    r.depthCopies.clear();
     r.last = nullptr;
     std::fill(r.boundTargets, r.boundTargets + 4, nullptr);
     r.bound = false; r.srvShadow = false;
@@ -3402,6 +3672,10 @@ void D3D11Renderer::Present(const Frame& frame)
             m_context->ClearState();
             r.colorTargets.clear();
             r.depthTargets.clear();
+            r.depthSrvs.clear();
+            r.depthCopies.clear();
+    r.depthSrvs.clear();
+    r.depthCopies.clear();
             r.resolved.clear();
             r.textureCache.clear();
             r.last = nullptr;

@@ -5,7 +5,22 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## RESUME HERE (2026-12-01 ~9:45 PM): reaches the SELECT DIFFICULTY menu (out/shots17/scda_frame_9000.bmp)
+## RESUME HERE (2026-12-02 ~4:30 AM): world missing = l3d GPU visibility not reaching the CPU
+- SAME bug Conviction had, SOLVED in G:\Project Zeroresh (separate newer repo, NOT the outer 09fda70 tree this
+  runtime was copied from). fresh STATE: "l3d visibility is GPU PS memexport (PS f374a14f, 1 byte/object, Hi-Z test).
+  MemExport -> u7 window -> guest write-back (6b649b9); param-gen = integer pixel; depth-source resolves = R32 depth
+  + max mip chain (aa212dc); point ..." PS3 Blacklist had it too (G:\Project Blacklist 01c32f6, POINTS + writeback).
+- PORT PLAN (by commit, not whole tree; fresh has Conviction-address hooks): in G:/Project Zero/fresh
+  `git log --oneline | grep -iE "memexport|depth|param|point"`, then port in order: 6b649b9 (memexport incl.
+  PIXEL stage, k_8 sub-dword), aa212dc (depth resolve + MAX mip chain), param-gen integer pixel (translator v37),
+  point-sprite fix. Perf commits (8dad415, 82fd75d, 9b5f895) later. Compare with diff --strip-trailing-cr.
+- Done here (this commit): depth resolves (R32 depth plane via depthCopyCs -> colour path, D24S8 writeback <=512x256,
+  SCDA_DEPTH_WRITEBACK), VS-only memexport (u7 log, MemExportApply; never fired: carrier is the PS), D3D 11_1 device.
+- Visibility draws (frame trace boot26): prim 1 count 677 vs 7afd771591a88d63 ps dac9a31abf0a7dc1 (and vs
+  5ad544f1497951bd ps f588ac8fc23e8d59) into rt 0x04000140 colorinfo 0x35B/0x3D6, after the Hi-Z depth chain.
+- boot34 (detached, ~4:30 AM) dumps HLSL of those shaders to out/hlsl34 (SCDA_DUMP_HLSL; evicted from v25 cache).
+
+## OLD (2026-12-01 ~9:45 PM): reaches the SELECT DIFFICULTY menu (out/shots17/scda_frame_9000.bmp)
 - Black "Loading data" fixed by MmMapIoSpace (4482295): was a stub returning 0; Blacklist's XAudio maps each XMA
   context through it. Now 0xA0000000 | phys. Boot path now: PRESS_START_BG.bik, save create (sc6_save.sav),
   DLC enumerate, difficulty menu by frame 9000.

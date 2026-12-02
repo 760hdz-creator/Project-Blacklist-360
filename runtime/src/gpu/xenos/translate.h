@@ -10,6 +10,7 @@ struct TranslateResult
     bool ok = false;
     std::string hlsl;
     std::string error;
+    bool memexport = false; // vertex shader writes eA/eM# (binds g_MemExportLog at u7)
 };
 
 // Resource bindings the translated shaders expect (the renderer binds to these).

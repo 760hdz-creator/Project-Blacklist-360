@@ -24,6 +24,8 @@ void PrecompileShaders(const std::vector<const ShaderBlob*>& blobs, const std::f
 std::bitset<96> ShaderVertexFetchSlots(const ShaderBlob& blob);
 // Texture fetch constant slots (bit n = slot n) the shader samples (translated once per blob, cached).
 uint32_t ShaderTextureFetchSlots(const ShaderBlob& blob);
+// The vertex shader exports to memory (eA/eM#): the draw binds the export log (d3d11_renderer).
+bool ShaderUsesMemExport(const ShaderBlob& blob);
 
 // %LOCALAPPDATA%\BlacklistRecomp\shadercache (falls back to .\shadercache).
 std::filesystem::path DefaultShaderCacheDir();

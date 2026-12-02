@@ -310,11 +310,39 @@ TranslateResult TranslateShader(const ShaderBlob& blob)
         if (at != std::string::npos)
         {
             r.hlsl.replace(at, 10, "void xenos_main(");
+            // Memory export (eA/eM# written): each written eM# is appended to g_MemExportLog as
+            // {eA bits, k, eM# bits}; the renderer applies them to guest memory after the draw (format
+            // packing, endian, bounds on the CPU). Counter (bytes) at 0, records from 16.
+            size_t uses = 0;
+            for (size_t p = r.hlsl.find("oMemExport3"); p != std::string::npos; p = r.hlsl.find("oMemExport3", p + 1))
+                uses++;
+            r.memexport = uses > 12; // 6 declarations + 6 initialisations
+            if (r.memexport)
+                r.hlsl += R"HLSL(
+RWByteAddressBuffer g_MemExportLog : register(u7);
+void MemExportRecord(uint k, float4 m)
+{
+    if (asuint(m.x) == 0x7FA0BEEFu || asuint(oMemExport32.x) == 0x7FA0BEEFu)
+        return;
+    uint at;
+    g_MemExportLog.InterlockedAdd(0, 36, at);
+    at += 16;
+    if (at + 36 > (4u << 20))
+        return;
+    g_MemExportLog.Store4(at, asuint(oMemExport32));
+    g_MemExportLog.Store(at + 16, k);
+    g_MemExportLog.Store4(at + 20, asuint(m));
+}
+#define MEMEXPORT_FLUSH MemExportRecord(0, oMemExport33); MemExportRecord(1, oMemExport34); MemExportRecord(2, oMemExport35); MemExportRecord(3, oMemExport36); MemExportRecord(4, oMemExport37);
+)HLSL";
+            else
+                r.hlsl += "\n#define MEMEXPORT_FLUSH\n";
             r.hlsl += R"HLSL(
 void main(in uint iVertexId : SV_VertexID, out float4 oPos : SV_Position, out float4 oT[16] : TEXCOORD0, out float4 oPts : POINTSIZE,
     out float4 oClip0 : SV_ClipDistance0, out float2 oClip1 : SV_ClipDistance1)
 {
     xenos_main(iVertexId, oPos, oT, oPts);
+    MEMEXPORT_FLUSH
     float d[6];
     [unroll] for (uint i = 0; i < 6; i++)
         d[i] = (g_UcpEnable >> i) & 1 ? dot(s_GuestPos, g_Ucp[i]) : 0.0;
