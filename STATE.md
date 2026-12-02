@@ -5,6 +5,20 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## RESUME HERE (2026-12-01 ~8:50 PM): opening cinematic plays, then black "Loading data" forever
+- Fixed since 7:45 PM: XamFree was a no-op -> 1 GB virtual heap dry after ~7 min (03ff90c). Now 0 OOM.
+- Black phase (frame ~10000 on): NOT a GPU deadlock. SCDA_TRACE_CP=1 (out/boot15.scda.log): CP presents ~60/s,
+  only short waits (wait mem 0x1346 ~15 ms each = pacing). Unhandled PM4 0x3B INVALIDATE_STATE, 0x46 EVENT_WRITE,
+  0x48 ME_INIT (harmless). SCDA_PROFILE=400:30 (out/boot14.scda.log): one guest thread spins in sub_8253F018 /
+  sub_82536EC8 = D3D waiting on a GPU progress pointer ([device+11024], db16cyc spin): render-thread frame pacing.
+  The game stays in its loading state: file opens stop after S_AFB_Global_03_strm_b.umd (log line ~4843) and
+  Default\Sounds\Xbox360\. XLiveBase 0xFC 0x58004/0x58023 polled ~2x per frame (likely normal background).
+- Leads, in order: (1) audio: the loader may wait for XAudio2/XMA (sound bank streaming, voice completion) -
+  only 3 [audio] lines; check XAudio/XMA import stubs and sound file reads; (2) async file I/O completions
+  (overlapped NtReadFile event/APC) for the streaming .umd/.ass files; (3) thread 48 waiting at 0x8274F2B0 and
+  thread 4 (game loop, sleep-polling 0x827602C0 <- 0x8280BBCC <- 0x827F1E30): find what flag it polls.
+- Frames: out/shots10 (cinematic), out/shots13 (black phase). Logs out/boot13-15.scda.log (git-ignored).
+
 ## STATUS (2026-12-01 ~7:45 PM): boots into the opening cinematic
 Dumps in: disc 1 (media 054F5A57) + disc 2 (media 5E86F600, "Campaign Part 2 & HD Texture Pack") + TU3 zip.
 Both discs + TU3 (tools/xex_dump --patch assets/tu/tu3/disc00N/default.xexp) give the SAME code image
