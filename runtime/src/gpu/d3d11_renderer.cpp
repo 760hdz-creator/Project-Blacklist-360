@@ -569,6 +569,14 @@ struct DrawResources
     RegisterFile regs;
     size_t applied = 0;
     bool stateDirty = true;            // registers changed, or bindings invalidated, since the last bind
+    // Texture loop of BindRegisterState must run again: a fetch constant changed, bindings were
+    // invalidated (resolve, frame end: per-frame texture checks), else its last outputs are reused.
+    // Every register write sets stateDirty (ALU constants each draw), so without this the whole
+    // texture loop (decode, resolve/texture lookups) ran per draw. SCDA_NO_TEX_MEMO=1: old.
+    bool texDirty = true;
+    uint32_t texMemoSlots = 0;
+    ID3D11ShaderResourceView* texMemo[96] = {}; // 2D t0-31, volume, cube (as passed to the SRV phase)
+    uint32_t texMemoSwizzle[32] = {};           // shared.texSwizzle as the loop set it (0 = untouched)
     bool aluDirty[2] = { true, true }; // b0 / b1 constants changed since their last upload
     // b2 as last uploaded (SharedConstants has no padding); sharedValid false = must upload.
     SharedConstants lastShared{};
@@ -1328,6 +1336,32 @@ static uint64_t HashBytes(const uint8_t* p, size_t n)
     return r | 1;
 }
 
+// Hash of one mip level's guest bytes. A tiled level that does not fill its 32x32-element tiles
+// (narrow mips, packed-tail sublevels at an offset) hashes only its own elements: the other tile
+// slots are not texture data, and Conviction keeps live data there (the contiguous range hashed
+// new every frame, ~200 conversions per present).
+static uint64_t HashLevel(const TextureFetch& m, const uint8_t* g, size_t n)
+{
+    const uint32_t bytes = TextureElementBytes(m.format), b = IsBlockCompressed(m.format) ? 4 : 1;
+    const uint32_t wb = (m.width + b - 1) / b, hb = (m.height + b - 1) / b;
+    if (!m.tiled || !bytes || (!m.offsetX && !m.offsetY && wb % 32 == 0 && hb % 32 == 0))
+        return HashBytes(g, n);
+    const uint32_t pitch = (m.pitch + b - 1) / b, log2 = uint32_t(std::countr_zero(bytes));
+    const uint32_t xEnd = m.offsetX + wb, yEnd = m.offsetY + hb;
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (uint32_t y = m.offsetY; y < yEnd; y++)
+        for (uint32_t x = m.offsetX; x < xEnd; x++)
+        {
+            const size_t o = size_t(TiledTexelIndex(x, y, pitch, log2)) << log2;
+            if (o + bytes > n)
+                continue;
+            uint64_t w[2] = {};
+            memcpy(w, g + o, std::min<uint32_t>(bytes, 16));
+            h = ((h ^ w[0]) * 0x100000001B3ull ^ w[1]) * 0x100000001B3ull;
+        }
+    return h | 1;
+}
+
 // Per-present texture check: first and last 4 KB plus 16 strided 256-byte runs (all of small ones); never 0.
 static uint64_t ProbeBytes(const uint8_t* p, size_t n)
 {
@@ -1339,7 +1373,7 @@ static uint64_t ProbeBytes(const uint8_t* p, size_t n)
     return h | 1;
 }
 
-constexpr uint32_t kTexStableFrames = 4, kTexFullEvery = 16;
+constexpr uint32_t kTexStableFrames = 4, kTexFullEvery = 16, kTexProbeEvery = 4; // kTexFullEvery % kTexProbeEvery == 0
 static struct { uint32_t probes = 0, skips = 0; uint64_t bytes = 0; } g_texHash; // SCDA_TRACE_TEXHASH counters (render thread)
 
 // The resolve's view for a w x h fetch: the whole texture, or a top-left crop copied after each resolve.
@@ -1545,6 +1579,7 @@ void D3D11Renderer::ApplyRegisterWrites(const Frame& frame, size_t end)
         {
             r.regs.Clear();
             r.aluDirty[0] = r.aluDirty[1] = true;
+            r.texDirty = true;
         }
         else
         {
@@ -1556,6 +1591,8 @@ void D3D11Renderer::ApplyRegisterWrites(const Frame& frame, size_t end)
             static const bool noCbSkip = getenv("SCDA_NO_CB_SKIP") != nullptr;
             if (w.index - kRegAluConstants < 2048 && (noCbSkip || r.regs[w.index] != w.value))
                 r.aluDirty[(w.index - kRegAluConstants) >> 10] = true;
+            if (w.index - kRegFetchConstants < 32 * 6 && r.regs[w.index] != w.value)
+                r.texDirty = true;
             r.regs.Set(w.index, w.value);
         }
         r.stateDirty = true;
@@ -1901,7 +1938,20 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
     ID3D11ShaderResourceView* srvs[32];
     ID3D11ShaderResourceView* cubeSrvs[32] = {};
     ID3D11ShaderResourceView* volumeSrvs[32] = {};
-    for (uint32_t slot = 0; slot < 32; slot++)
+    static const bool noTexMemo = getenv("SCDA_NO_TEX_MEMO") != nullptr;
+    const bool texReuse = !noTexMemo && !r.texDirty && r.texMemoSlots == texSlots;
+    if (texReuse)
+    {
+        std::copy(r.texMemo, r.texMemo + 32, srvs);
+        std::copy(r.texMemo + 32, r.texMemo + 64, volumeSrvs);
+        std::copy(r.texMemo + 64, r.texMemo + 96, cubeSrvs);
+        for (uint32_t slot = 0; slot < 32; slot++)
+            if (r.texMemoSwizzle[slot])
+                shared.texSwizzle[slot] = r.texMemoSwizzle[slot];
+    }
+    uint32_t swizzleBefore[32];
+    std::copy(shared.texSwizzle, shared.texSwizzle + 32, swizzleBefore);
+    for (uint32_t slot = 0; slot < 32 && !texReuse; slot++)
     {
         srvs[slot] = r.white.Get();
         if (!(texSlots >> slot & 1))
@@ -2055,7 +2105,15 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
             // SCDA_TEXHASH_COMPARE=1: always full-hash, log each change the probe alone would have missed.
             static const bool compare = getenv("SCDA_TEXHASH_COMPARE") != nullptr;
             const bool readable = GuestRangeReadable(guest, guestBytes);
-            const uint64_t probe = readable ? ProbeBytes(guest, guestBytes) : 0;
+            // A stable texture is probed only every kTexProbeEvery presents (staggered by key; its full-hash
+            // presents are probe presents too). The probe's 18 scattered reads were ~1 ms/frame of cache
+            // misses (Banya, ~270 textures). Changing textures (never stable) are still probed per present.
+            // shortcut: a stable texture's first change shows up to kTexProbeEvery - 1 presents late.
+            // SCDA_TEX_PROBE_EVERY=1: probe every present (old).
+            static const uint32_t probeEvery = getenv("SCDA_TEX_PROBE_EVERY") ? std::max(1, atoi(getenv("SCDA_TEX_PROBE_EVERY"))) : kTexProbeEvery;
+            const bool skipProbe = cached.srv && !noCache && !compare && cached.probe && cached.stable >= kTexStableFrames && cached.icon < 0 &&
+                (m_presented + (key * 0x9E3779B97F4A7C15ull >> 32)) % probeEvery != 0;
+            const uint64_t probe = skipProbe ? cached.probe : readable ? ProbeBytes(guest, guestBytes) : 0;
             const bool probeOnly = cached.srv && !noCache && probe && probe == cached.probe && cached.stable >= kTexStableFrames && cached.icon < 0 &&
                 m_presented < cached.fullAt + kTexFullEvery && (m_presented + (key * 0x9E3779B97F4A7C15ull >> 32)) % kTexFullEvery != 0;
             uint64_t hash = cached.hash;
@@ -2064,7 +2122,7 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
             g_texHash.skips += probeOnly;
             if (!probeOnly || compare)
             {
-                hash = readable ? HashBytes(guest, guestBytes) : 0;
+                hash = readable ? HashLevel(t, guest, guestBytes) : 0;
                 g_texHash.bytes += guestBytes;
                 // Authored mip levels (2D only): part of the hash; unreadable ones fall back to generated mips.
                 guestMips = hash && t.mipMaxLevel && HasGuestMips(t);
@@ -2074,7 +2132,7 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
                     const uint32_t n = cached.levelBytes[level];
                     guestMips = GuestRangeReadable(g, n);
                     if (guestMips)
-                        hash = (hash ^ HashBytes(g, n)) * 1099511628211ull;
+                        hash = (hash ^ HashLevel(TextureMipLevel(t, level), g, n)) * 1099511628211ull;
                     g_texHash.bytes += n;
                 }
                 if (probeOnly && hash != cached.hash)
@@ -2105,6 +2163,25 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
             else if (hash)
             {
                 const bool isFloat = IsFloatTextureFormat(t.format);
+                // SCDA_TRACE_CONVERT=<present>: log every texture conversion of that present and the next 2 (re-conversion hunting).
+                static const long long traceConvert = getenv("SCDA_TRACE_CONVERT") ? atoll(getenv("SCDA_TRACE_CONVERT")) : -1;
+                if (traceConvert >= 0 && (long long)m_presented >= traceConvert && (long long)m_presented < traceConvert + 3)
+                    RuntimeLog("[convert] present %llu fetch %08X fmt %u %ux%u tiled %d mips %u bytes %u had %d stable %u hash %016llx was %016llx\n",
+                        m_presented, t.physical, t.format, t.width, t.height, t.tiled, t.mipMaxLevel, guestBytes, cached.srv ? 1 : 0, cached.stable,
+                        (unsigned long long)hash, (unsigned long long)cached.hash);
+                if (traceConvert >= 0 && (long long)m_presented >= traceConvert && (long long)m_presented < traceConvert + 3) // TEMP
+                {
+                    std::string mips;
+                    for (uint32_t level = 1; level <= t.mipMaxLevel && HasGuestMips(t); level++)
+                    {
+                        const TextureFetch m = TextureMipLevel(t, level);
+                        char buf[64];
+                        snprintf(buf, sizeof(buf), " L%u %08X+%X/%u,%u:%04x", level, m.physical, cached.levelBytes[level], m.offsetX, m.offsetY,
+                            uint32_t(HashBytes(PhysicalPtr(m.physical), cached.levelBytes[level])) & 0xFFFF);
+                        mips += buf;
+                    }
+                    RuntimeLog("[convert]   L0 %04x%s\n", uint32_t(HashBytes(guest, guestBytes)) & 0xFFFF, mips.c_str());
+                }
                 std::vector<float> floats = isFloat ? ConvertTextureFloat(t, guest) : std::vector<float>();
                 std::vector<uint32_t> texels = isFloat ? std::vector<uint32_t>() : ConvertTexture(t, guest);
                 if (promptStyle != PromptStyle::Xbox && PromptRedraw(cached.icon, promptStyle, texels, t.width, t.height))
@@ -2264,6 +2341,16 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
             while (last > first && have[last - 1] == want[last - 1])
                 last--;
         }
+    if (!texReuse)
+    {
+        std::copy(srvs, srvs + 32, r.texMemo);
+        std::copy(volumeSrvs, volumeSrvs + 32, r.texMemo + 32);
+        std::copy(cubeSrvs, cubeSrvs + 32, r.texMemo + 64);
+        for (uint32_t slot = 0; slot < 32; slot++)
+            r.texMemoSwizzle[slot] = shared.texSwizzle[slot] != swizzleBefore[slot] ? shared.texSwizzle[slot] : 0;
+        r.texMemoSlots = texSlots;
+        r.texDirty = false;
+    }
         if (first < last)
             (m_context->*kSet[stage])(kHlslTex2DSlot + first, last - first, want + first);
         std::copy(want, want + 96, have);
@@ -2808,19 +2895,20 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         }
     }
     static const std::filesystem::path cacheDir = DefaultShaderCacheDir();
+    // A shader still compiling in the background (GetCompiledShaderAsync: nullptr) skips the draw.
     auto& vs = r.vs[d.vs->hash];
     if (!vs)
     {
-        const CompiledShader& c = GetCompiledShader(*d.vs, cacheDir);
-        if (c.ok)
-            m_device->CreateVertexShader(c.bytecode.data(), c.bytecode.size(), nullptr, &vs);
+        const CompiledShader* c = GetCompiledShaderAsync(*d.vs, cacheDir);
+        if (c && c->ok)
+            m_device->CreateVertexShader(c->bytecode.data(), c->bytecode.size(), nullptr, &vs);
     }
     auto& ps = r.ps[d.ps->hash];
     if (!ps)
     {
-        const CompiledShader& c = GetCompiledShader(*d.ps, cacheDir);
-        if (c.ok)
-            m_device->CreatePixelShader(c.bytecode.data(), c.bytecode.size(), nullptr, &ps);
+        const CompiledShader* c = GetCompiledShaderAsync(*d.ps, cacheDir);
+        if (c && c->ok)
+            m_device->CreatePixelShader(c->bytecode.data(), c->bytecode.size(), nullptr, &ps);
     }
     if (!vs || !ps)
     {
@@ -2858,7 +2946,7 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         {
             r.exportBase = base;
             r.exportBytes = bytes;
-            r.stateDirty = true;
+            r.stateDirty = r.texDirty = true;
         }
     }
     const uint32_t texSlots = ShaderTextureFetchSlots(*d.vs) | ShaderTextureFetchSlots(*d.ps);
@@ -2936,7 +3024,7 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
             ID3D11ShaderResourceView* srv = avg.Get();
             m_context->PSSetShaderResources(kHlslTex2DSlot + averageSlot, 1, &srv);
             r.srvShadow = false;
-            r.stateDirty = true; // the next draw rebinds the guest textures
+            r.stateDirty = r.texDirty = true; // the next draw rebinds the guest textures
         }
     }
     // SCDA_TEX_FLAT=<ps hash hex>:<slot>:<RRGGBBAA hex>[,..]: draws with that PS sample a 1x1 texture of
@@ -2987,7 +3075,7 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
             ID3D11ShaderResourceView* srv = f.srv.Get();
             m_context->PSSetShaderResources(kHlslTex2DSlot + f.slot, 1, &srv);
             r.srvShadow = false;
-            r.stateDirty = true;
+            r.stateDirty = r.texDirty = true;
         }
     }
     UploadVertexMemory(d, frame);
@@ -3397,6 +3485,8 @@ void D3D11Renderer::ExecuteFence(const Fence& f)
     }
     r.pendingFences.push_back({ f, r.querySeq });
 }
+
+bool D3D11Renderer::HasPendingFences() const { return m_draw && !m_draw->pendingFences.empty(); }
 
 void D3D11Renderer::WritePendingFences()
 {
@@ -3875,7 +3965,7 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
     if (ResolveClearsDepth(res))
         if (ID3D11DepthStencilView* dsv = DepthTargetFor(m_device, m_context, r, EdramDepthKey(res.depthInfo, res.surfaceInfo)))
             m_context->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, ResolveDepthClearValue(res), UINT8(res.depthClear & 0xFF));
-    r.stateDirty = true; // texture bindings may now point at a new resolve
+    r.stateDirty = r.texDirty = true; // texture bindings may now point at a new resolve
 }
 
 void D3D11Renderer::Blit(ID3D11ShaderResourceView* source)
@@ -4058,7 +4148,7 @@ void D3D11Renderer::ApplyScale(uint32_t scale)
     r.last = nullptr;
     std::fill(r.boundTargets, r.boundTargets + 4, nullptr);
     r.bound = false; r.srvShadow = false;
-    r.stateDirty = true;
+    r.stateDirty = r.texDirty = true;
     r.scale = m_scale = scale;
     RuntimeLog("[d3d11] internal resolution %ux%u (scale %u)\n", kTargetWidth * m_scale, 720 * m_scale, m_scale);
 }
@@ -4113,7 +4203,7 @@ void D3D11Renderer::Present(const Frame& frame)
             r.textureCache.clear();
             r.last = nullptr;
             std::fill(r.boundTargets, r.boundTargets + 4, nullptr);
-            r.stateDirty = true;
+            r.stateDirty = r.texDirty = true;
             r.aluDirty[0] = r.aluDirty[1] = true;
             r.sharedValid = false;
             r.activeQuery.Reset(); // results would land in the relaunched title's memory
@@ -4142,7 +4232,7 @@ void D3D11Renderer::Present(const Frame& frame)
         m_context->VSSetConstantBuffers(0, 3, cbs);
         m_context->PSSetConstantBuffers(0, 3, cbs);
         m_context->GSSetConstantBuffers(0, 3, cbs); // pointListGs reads b2
-        r.stateDirty = true;
+        r.stateDirty = r.texDirty = true;
         r.applied = 0;
         // Draws and resolves in stream order: resolve k runs before draw resolves[k].drawIndex.
         // SCDA_DRAW_LIMIT=<n>: run only draws [0, n) (and the resolves before them), then show the
@@ -4161,7 +4251,13 @@ void D3D11Renderer::Present(const Frame& frame)
                 if (d.ps && !r.ps.count(d.ps->hash))
                     blobs.push_back(d.ps);
             }
-            if (blobs.size() > 1)
+            // Default: queue them all for the background compilers now (no wait); SCDA_SYNC_SHADERS=1:
+            // compile in parallel and wait (the old hitch, never pop-in).
+            static const bool sync = getenv("SCDA_SYNC_SHADERS") != nullptr;
+            if (!sync)
+                for (const ShaderBlob* b : blobs)
+                    GetCompiledShaderAsync(*b, cacheDir);
+            else if (blobs.size() > 1)
                 PrecompileShaders(blobs, cacheDir);
         }
         size_t next = 0, nextQuery = 0, nextFence = 0;
@@ -4242,6 +4338,7 @@ void D3D11Renderer::Present(const Frame& frame)
             RuntimeLog("[texhash] present %llu: %u checks, %u probe-only, %.1f MB hashed\n", m_presented, g_texHash.probes, g_texHash.skips, g_texHash.bytes / 1048576.0);
         g_texHash = {};
         r.textures.clear();
+        r.texDirty = true; // textures are checked against guest memory once per frame
         if (m_presented % 60 == 0) // drop textures unused for ~10 s
             std::erase_if(r.textureCache, [&](auto& e) { return e.second.lastUsed + 600 < m_presented; });
         ID3D11ShaderResourceView* none[32] = {};

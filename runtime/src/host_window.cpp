@@ -182,9 +182,18 @@ static void RenderThread(DisplaySettings s)
         {
             // The title may be waiting for a query result before it swaps: run the queries it has
             // issued so far (partial frame), then collect results.
-            Frames().FlushOpenIfWaiting();
+            const bool flushed = Frames().FlushOpenIfWaiting();
             renderer.PollQueries();
-            Sleep(1);
+            if (flushed)
+                continue; // the partial is queued: run it now
+            // SCDA_IDLE_SLEEP=1: old idle loop (Sleep(1) between polls).
+            static const bool oldIdle = getenv("SCDA_IDLE_SLEEP") != nullptr;
+            if (oldIdle)
+                Sleep(1);
+            else if (renderer.HasPendingFences())
+                SwitchToThread(); // a fence waits on host query results: collect them as soon as they land
+            else
+                Frames().WaitForFrame(std::chrono::microseconds(500));
             continue;
         }
         // SCDA_TRACE_FRAME=<n>: log every draw and resolve of the first frame >= n (renderer development).
@@ -332,6 +341,12 @@ static void RenderThread(DisplaySettings s)
         TimelineEvent('r', frame.partial);
         QueryPerformanceCounter(&t1);
         busyTicks += t1.QuadPart - t0.QuadPart;
+        // A frame (or partial) that took over 100 ms to render: log it with the shader counters, so a
+        // reported stutter can be matched to compiles (or ruled out).
+        if (const double ms = 1000.0 * double(t1.QuadPart - t0.QuadPart) / double(qpf.QuadPart); ms > 100.0)
+            RuntimeLog("[hitch] frame %llu render %.0f ms: shaders compiled %u failed %u pending %u, draws %u\n",
+                (unsigned long long)frame.stats.frame, ms, ShaderCompilerCompileCount(), ShaderCompilerFailedCount(),
+                ShaderCompilerPendingCount(), frame.stats.draws);
         busyDraws += renderer.LastDrawn();
         if (frame.partial)
             continue;
