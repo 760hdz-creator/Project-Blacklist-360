@@ -23,6 +23,10 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   quadrant, no HUD (out/shots19/w32000.png). Predicated tiling code exists (command_processor.cpp bins,
   draw.cpp window offset); find which draw/resolve breaks. boot20 = SCDA_DUMP_DRAWS=draws,8 + TRACE_RESOLVE
   on frame 27000 (out/shots20).
+- 592fee9 (~11:00 PM): column-split predicated tiles. Blacklist renders the 1216x720 G-buffer (4 MRTs) in two
+  screen COLUMNS (640 + 560); tile 1 resolve base = +0x14000 (20 macro tiles). Was rejected into an orphan
+  texture. Now placed at x offset. boot21: stripes gone, in-engine cinematic at 24000 full width (shots21).
+  Still: frame 30000 = sky band, black below, no HUD. boot22 = SCDA_DUMP_DRAWS=draws,6 on 30000 (shots22).
 - Old next: check [xma] / audio actually decodes (SCDA_TRACE_XMA=1).
 
 ## OLD (2026-12-01 ~8:50 PM): opening cinematic plays, then black "Loading data" forever
