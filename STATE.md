@@ -9,7 +9,14 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 - cb3c402 (fresh port: PS memexport + Hi-Z pyramid + point size + param-gen) fixed it: prologue creek scene
   (palms, bank, fire, sparks, Sam's legs), draws/frame 230 -> 1400. Visibility PS dac9a31abf0a7dc1 /
   f588ac8fc23e8d59 write ~600-900 bytes per pass to phys 0x031D4000/0x031DC000/0x031E4000.
-- Open, in order: (1) bright horizontal band across the middle (water plane / reflection?); (2) sky too bright
+- ~6:55 AM: exposure FIXED by fresh 4ffcc99 port (boot37 out/shots37/fgrid.png: dark stormy dusk, palm
+  silhouettes, cyan objective marker, like the reference). Ported also: 081f0f3, 621380c, 7776c5d, dfed943,
+  7c32c25, 6312f1c, 5ea91f4, 295451e, eef7cfe, 193e73e, bb033ad (32432d3), perf 1dc3b9a a9f0c95 a85f329 f8b9185
+  (6004150). Translator v28. Not ported (conflicts): 8dad415/82fd75d/9b5f895/2bc9eba deferred memexport,
+  7a609aa, e0c2679, 0d5025e, f39d5bd. Test launcher: tools/run_test.py (2nd monitor, else minimized; then use
+  scda_frame_*.bmp, the window dumps are black when minimized).
+- Speed now ~4.7 game fps in the prologue (26500->28000 in 318 s), render 27 ms/frame.
+- Open, in order: (1) flat pale band across the middle (water plane / reflection?); (2) sky too bright
   vs reference (dark stormy dusk; check exp bias: fresh "colour exp bias" + tfetch exp_adjust commits);
   (3) SPEED: render 26-28 ms/frame and slow game (frame 26000 at 602 s, 28000 at 982 s): synchronous memexport
   Map per draw (3+/frame) -> port fresh 8dad415 / 82fd75d / 9b5f895 (deferred write-back); (4) Skip
