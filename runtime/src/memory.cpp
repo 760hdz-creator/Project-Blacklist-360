@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include <alloc_tracker.h>
 #include <runtime.h>
 
@@ -10,6 +11,66 @@
 
 constexpr uint32_t kMemDecommit = 0x4000, kMemRelease = 0x8000, kMemLargePages = 0x20000000;
 constexpr uint32_t kStatusNoMemory = 0xC0000017, kStatusConflictingAddresses = 0xC0000018;
+
+// Who asks the Gear pool for memory: for each page request of the Gear page provider (sub_824CCC40 through XAPI
+// VirtualAlloc), walk the guest back chain ([frame] = caller frame, return address at caller frame - 8) and key
+// the bytes by the first two return addresses outside Gear (0x824C0000-0x824E0000) and XAPI (0x834E0000-0x834F0000).
+// Logged at 300 MB, 600 MB and on demand (GearAttributionDump, first out-of-memory). SCDA_NO_GEAR_STACKS=1: off.
+#include <array>
+#include <map>
+#include <mutex>
+namespace
+{
+std::mutex g_gearMutex;
+std::map<std::array<uint32_t, 5>, std::pair<uint64_t, uint32_t>> g_gearBy; // first 5 return addresses -> (bytes, count)
+uint64_t g_gearTotal = 0;
+}
+
+void GearAttributionDump(const char* why)
+{
+    std::lock_guard lock(g_gearMutex);
+    std::vector<std::pair<std::array<uint32_t, 5>, std::pair<uint64_t, uint32_t>>> v(g_gearBy.begin(), g_gearBy.end());
+    std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second.first > b.second.first; });
+    RuntimeLog("[gear] %s: %llu MB requested through the Gear page provider, top callers:\n", why, (unsigned long long)(g_gearTotal >> 20));
+    for (size_t i = 0; i < v.size() && i < 15; i++)
+        RuntimeLog("[gear]   %08X <- %08X <- %08X <- %08X <- %08X: %llu MB in %u requests\n", v[i].first[0], v[i].first[1],
+            v[i].first[2], v[i].first[3], v[i].first[4], (unsigned long long)(v[i].second.first >> 20), v[i].second.second);
+}
+
+static void GearAttribute(uint32_t r1, uint32_t size)
+{
+    static const bool off = getenv("SCDA_NO_GEAR_STACKS") != nullptr;
+    if (off)
+        return;
+    std::array<uint32_t, 5> found{};
+    uint32_t n = 0, f = r1;
+    for (int depth = 0; depth < 32 && n < 5; depth++)
+    {
+        if (f < 0x10000000 || f >= 0x80000000)
+            break;
+        const uint32_t prev = GuestLoad32(f);
+        if (prev <= f || prev >= 0x80000000)
+            break;
+        const uint32_t ret = GuestLoad32(prev - 8);
+        const bool gear = ret >= 0x824C0000 && ret < 0x824E0000, xapi = ret >= 0x834E0000 && ret < 0x834F0000;
+        if (ret >= 0x82000000 && ret < 0x84200000 && !gear && !xapi)
+            found[n++] = ret;
+        f = prev;
+    }
+    std::lock_guard lock(g_gearMutex);
+    auto& e = g_gearBy[found];
+    e.first += size;
+    e.second++;
+    const uint64_t before = g_gearTotal;
+    g_gearTotal += size;
+    for (uint64_t mark : { 300ull << 20, 600ull << 20 })
+        if (before < mark && g_gearTotal >= mark)
+        {
+            g_gearMutex.unlock();
+            GearAttributionDump(mark == (300ull << 20) ? "300 MB" : "600 MB");
+            g_gearMutex.lock();
+        }
+}
 
 // NtAllocateVirtualMemory(u32* BaseAddress, u32* RegionSize, AllocationType, Protect, ...)
 // Guest memory is committed host-side up front, so reserve/commit only differ in bookkeeping.
@@ -47,11 +108,15 @@ SCDA_IMPORT(NtAllocateVirtualMemory)
                  // Page-aligned (4 KB, 64 KB for large pages) like the 360 kernel / Xenia: a 64 KB alignment for
                  // every request made Blacklist's thousands of 4 KB reservations waste ~60 KB each (campaign
                  // load 250 -> 688 MB, hub load out of memory). SCDA_ALLOC_ALIGN64K=1: old behaviour.
-                 !(addr = GuestAllocVirtual(size, getenv("SCDA_ALLOC_ALIGN64K") ? 0x10000 : page))))
+                 // 4 KB pages from the low heap (Xenia layout); SCDA_NO_LOW_HEAP=1: all from the main heap (old).
+                 !(addr = page == 0x1000 && !getenv("SCDA_NO_LOW_HEAP") ? GuestAllocVirtualLow(size, page)
+                                                                       : GuestAllocVirtual(size, getenv("SCDA_ALLOC_ALIGN64K") ? 0x10000 : page))))
     {
         ctx.r3.u64 = kStatusNoMemory;
         return;
     }
+    if (!want && uint32_t(ctx.lr) == 0x834E3F24 && GuestLoad32(ctx.r1.u32 + 88) == 0x824CCC8C)
+        GearAttribute(ctx.r1.u32, size);
     GuestStore32(pBase, addr);
     GuestStore32(pSize, size);
     if (getenv("SCDA_TRACE_MEM"))
@@ -62,7 +127,7 @@ SCDA_IMPORT(NtAllocateVirtualMemory)
 // Back to the heap the range came from (service allocations are never freed).
 static void FreeGuestRange(uint32_t base, uint32_t size)
 {
-    if (base >= 0x40000000 && base < 0x7F000000)
+    if (base >= 0x10000000 && base < 0x7F000000)
         GuestFreeVirtual(base, size);
     else if (base >= 0xA0000000 && base < 0xC0000000)
         GuestFreePhysical(base, size);

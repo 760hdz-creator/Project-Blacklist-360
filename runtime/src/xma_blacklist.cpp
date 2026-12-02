@@ -37,10 +37,10 @@ PPC_FUNC(sub_8354F008)
     {
         const uint32_t set = GuestLoad32(kSetTable + 4 * i);
         // Slots hold small non-pointer values too (boot18: guest fault at 0x10); voice sets live in the heaps.
-        if (set < 0x40000000 || set >= 0xC0000000)
+        if (set < 0x10000000 || set >= 0xC0000000)
             continue;
         const uint32_t count = GuestLoad32(set), entries = GuestLoad32(set + 8);
-        if (!count || count > 64 || entries < 0x40000000 || entries >= 0xC0000000)
+        if (!count || count > 64 || entries < 0x10000000 || entries >= 0xC0000000)
             continue;
         const uint32_t flags = GuestLoad32(set + 4);
         if ((flags & 0x4) && !(flags & 0x20000))

@@ -97,12 +97,14 @@ static void DumpAllocTags()
         RuntimeLog("[mem]   tag %08X: %llu KB in %u blocks\n", v[i].first, (unsigned long long)(v[i].second.first >> 10), v[i].second.second);
 }
 
-static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align)
+static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align, bool quiet = false)
 {
     if (align < 16)
         align = 16;
     // Zero-size requests still take space: two allocations never share a base.
     uint32_t addr = heap.Alloc(size ? size : 16, align);
+    if (!addr && quiet)
+        return 0;
     if (!addr)
     {
         uint64_t total = 0, largest = 0;
@@ -111,13 +113,17 @@ static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align)
         if (n++ < 20 || (n & 1023) == 0)
             RuntimeLog("[mem] out of guest memory (size 0x%X) in heap 0x%08X: %llu KB free, largest block %llu KB (#%d)\n",
                 size, heap.Lo(), (unsigned long long)(total >> 10), (unsigned long long)(largest >> 10), n);
-        if (n == 1 && heap.Lo() == 0x40000000)
+        if (n == 1 && (heap.Lo() == 0x40000000 || heap.Lo() == 0x10000000))
+        {
             DumpAllocTags();
+            void GearAttributionDump(const char*);
+            GearAttributionDump("out of memory");
+        }
         return 0;
     }
     memset(g_base + addr, 0, size);
     GuestAllocations().Add(addr, size);
-    if (heap.Lo() == 0x40000000)
+    if (heap.Lo() == 0x40000000 || heap.Lo() == 0x10000000)
     {
         std::lock_guard lock(g_tagMutex);
         g_tags[addr] = { t_allocTag, size };
@@ -127,16 +133,42 @@ static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align)
 }
 
 static GuestHeap g_virtualHeap(0x40000000, 0x7F000000);
+// 4 KB-page title allocations (NtAllocateVirtualMemory without MEM_LARGE_PAGES), as Xenia's v00000000 heap: the
+// title then has two virtual regions like on the console. With one 1 GB heap, Blacklist's Gear pool ran it out
+// at the Paladin hub load. Starts at 256 MB so small bogus pointers still fault.
+static GuestHeap g_virtualLowHeap(0x10000000, 0x40000000);
 static GuestHeap g_physicalHeap(0xA0000000, 0xC0000000);
 // Stops below the GPU register block at 0x7FC80000 (kGpuRegBase).
 static GuestHeap g_serviceHeap(0x7F000000, 0x7FC00000);
 
-uint32_t GuestAllocVirtual(uint32_t size, uint32_t align) { return TitleHeapAlloc(g_virtualHeap, size, align); }
+// WORKAROUND (2026-12-02): when the main heap is full, the low heap takes the request. Blacklist's Gear pool
+// holds ~1 GB by the Paladin hub load (the prologue's memory is not reused; root cause open, see STATE.md), more
+// than one region. SCDA_NO_HEAP_FALLBACK=1: off.
+uint32_t GuestAllocVirtual(uint32_t size, uint32_t align)
+{
+    static const bool noFallback = getenv("SCDA_NO_HEAP_FALLBACK") != nullptr;
+    if (!noFallback)
+        if (const uint32_t a = TitleHeapAlloc(g_virtualHeap, size, align, true))
+            return a;
+        else if (const uint32_t b = TitleHeapAlloc(g_virtualLowHeap, size, align, true))
+        {
+            static int n = 0;
+            if (n++ < 3)
+                RuntimeLog("[mem] main heap full: 0x%X from the low heap (fallback #%d)\n", size, n);
+            return b;
+        }
+    return TitleHeapAlloc(g_virtualHeap, size, align);
+}
+uint32_t GuestAllocVirtualLow(uint32_t size, uint32_t align)
+{
+    const uint32_t a = TitleHeapAlloc(g_virtualLowHeap, size, align);
+    return a ? a : TitleHeapAlloc(g_virtualHeap, size, align); // full: the main heap
+}
 uint32_t GuestAllocPhysical(uint32_t size, uint32_t align) { return TitleHeapAlloc(g_physicalHeap, size, align); }
 uint32_t GuestAllocService(uint32_t size, uint32_t align) { return TitleHeapAlloc(g_serviceHeap, size, align); }
 void GuestFreeVirtual(uint32_t base, uint32_t size)
 {
-    g_virtualHeap.Free(base, size ? size : 16);
+    (base < 0x40000000 ? g_virtualLowHeap : g_virtualHeap).Free(base, size ? size : 16);
     std::lock_guard lock(g_tagMutex);
     if (auto it = g_tags.find(base); it != g_tags.end())
     {
@@ -147,7 +179,7 @@ void GuestFreeVirtual(uint32_t base, uint32_t size)
 void GuestFreePhysical(uint32_t base, uint32_t size) { g_physicalHeap.Free(base, size ? size : 16); }
 uint32_t GuestTitleAllocatedBytes()
 {
-    return uint32_t(GuestAllocations().BytesIn(0x40000000, 0x7F000000) + GuestAllocations().BytesIn(0xA0000000, 0xC0000000));
+    return uint32_t(GuestAllocations().BytesIn(0x10000000, 0x7F000000) + GuestAllocations().BytesIn(0xA0000000, 0xC0000000));
 }
 
 // Every function-table slot without a recompiled function lands here.
@@ -309,7 +341,9 @@ static bool ResetTitle(const char* imagePath)
     // Title heaps: stack guard pages back to read/write (TitleHeapAlloc zeroes what it hands out).
     DWORD old;
     VirtualProtect(g_base + 0x40000000u, g_virtualHeap.Top() - 0x40000000u, PAGE_READWRITE, &old);
-    GuestAllocations().RemoveRange(0x40000000u, 0x7F000000u);
+    VirtualProtect(g_base + 0x10000000u, g_virtualLowHeap.Top() - 0x10000000u, PAGE_READWRITE, &old);
+    GuestAllocations().RemoveRange(0x10000000u, 0x7F000000u);
+    g_virtualLowHeap.Reset();
     GuestAllocations().RemoveRange(0xA0000000u, 0xC0000000u);
     g_virtualHeap.Reset();
     g_physicalHeap.Reset();
