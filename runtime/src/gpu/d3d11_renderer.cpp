@@ -458,6 +458,18 @@ struct DrawResources
         ComPtr<ID3D11ShaderResourceView> fullSrv;
         ComPtr<ID3D11UnorderedAccessView> fullUav;
         uint32_t fullW = 0, fullH = 0;
+        // Bumped after each pyramid build; single-level fetches smaller than the resolve (1200x720 of a
+        // pitch-aligned 1216x720) bind a top-left crop of level 0, copied when this changes. Bound whole,
+        // normalized coordinates spanned 1216 columns: restored depth stretched 1.3% and screen columns
+        // 1184-1199 read never-written texels 1200-1215 (Blacklist's bright strip on the right edge).
+        uint32_t version = 0;
+        struct Crop
+        {
+            ComPtr<ID3D11Texture2D> texture;
+            ComPtr<ID3D11ShaderResourceView> srv;
+            uint32_t version = ~0u;
+        };
+        std::unordered_map<uint64_t, Crop> crops; // by source view pointer ^ (w << 16 | h)
     };
     std::unordered_map<uint32_t, DepthPyramid> depthPyramids;
     // PS memexport window (MemExport, translate.cpp): UAV u7 over guest physical [exportBase, +exportBytes),
@@ -1436,6 +1448,47 @@ static ID3D11ShaderResourceView* ResolvedView(ID3D11Device* device, ID3D11Device
     return crop.srv.Get();
 }
 
+// A single-level depth fetch smaller than its pyramid: the top-left w x h of level 0 (scaled like the view),
+// so normalized coordinates hit the resolved texels (see DepthPyramid::version).
+static ID3D11ShaderResourceView* DepthLevel0Crop(ID3D11Device* device, ID3D11DeviceContext* context, DrawResources::DepthPyramid& z,
+    ID3D11ShaderResourceView* level0, uint32_t w, uint32_t h)
+{
+    ComPtr<ID3D11Resource> res;
+    level0->GetResource(&res);
+    ComPtr<ID3D11Texture2D> src;
+    if (FAILED(res.As(&src)))
+        return level0;
+    D3D11_SHADER_RESOURCE_VIEW_DESC vd;
+    level0->GetDesc(&vd);
+    D3D11_TEXTURE2D_DESC sd;
+    src->GetDesc(&sd);
+    const uint32_t mip = vd.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D ? vd.Texture2D.MostDetailedMip : 0;
+    const uint32_t scale = std::max(std::max(sd.Width >> mip, 1u) / std::max(z.width, 1u), 1u);
+    w *= scale;
+    h *= scale;
+    auto& crop = z.crops[uint64_t(uintptr_t(level0)) ^ (uint64_t(w) << 16 | h)];
+    if (!crop.srv)
+    {
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = w;
+        td.Height = h;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = sd.Format;
+        td.SampleDesc.Count = 1;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device->CreateTexture2D(&td, nullptr, &crop.texture)) ||
+            FAILED(device->CreateShaderResourceView(crop.texture.Get(), nullptr, &crop.srv)))
+            return level0;
+    }
+    if (crop.version != z.version)
+    {
+        D3D11_BOX box{ 0, 0, 0, w, h, 1 };
+        context->CopySubresourceRegion(crop.texture.Get(), 0, 0, 0, 0, src.Get(), D3D11CalcSubresource(mip, 0, sd.MipLevels), &box);
+        crop.version = z.version;
+    }
+    return crop.srv.Get();
+}
+
 // Internal resolution scale of an EDRAM surface by its sample pitch: small render-to-texture surfaces
 // (pitch <= 160 samples: the 128x128 water ripple simulation, glow/luminance chains) stay native.
 // Scaled, Okhotsk's point-sampled ripple sim (neighbours 1/128 apart) split into independent
@@ -2042,6 +2095,11 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
                 ID3D11ShaderResourceView* level0 = z->second.fullSrv ? z->second.fullSrv.Get() :
                     !z->second.mipSrv.empty() ? z->second.mipSrv[0].Get() : z->second.srv.Get();
                 srvs[slot] = !shadowNative && t.mipMaxLevel == 0 ? level0 : z->second.srv.Get();
+                // shortcut: only single-level fetches are cropped; a mip-chain fetch smaller than the resolve
+                // still binds the whole chain (not seen yet). SCDA_NO_DEPTH_CROP=1: old (whole level 0).
+                static const bool noDepthCrop = getenv("SCDA_NO_DEPTH_CROP") != nullptr;
+                if (!noDepthCrop && !shadowNative && t.mipMaxLevel == 0 && (t.width < z->second.width || t.height < z->second.height))
+                    srvs[slot] = DepthLevel0Crop(m_device, m_context, z->second, level0, t.width, t.height);
                 continue;
             }
         // A resolve target: guest memory there does not hold the image, the host copy does.
@@ -3721,6 +3779,7 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                 static uint32_t logged;
                 if (logged++ < 6)
                     RuntimeLog("[resolve] depth pyramid %08X %ux%u (%zu levels) at +%u,%u from depth key %08X\n", base, w, h, z.mipUav.size(), dx, dy, depthKey);
+                z.version++;
                 r.stateDirty = true;
             }
         }

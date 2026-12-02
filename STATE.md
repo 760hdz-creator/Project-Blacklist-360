@@ -24,6 +24,10 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   "Safehouse" Benghazi), 45000..49500 (Start Briefing -> in-engine briefing -> Loadout A), 50500:B (Customize
   Gear, "B EXIT AND LAUNCH MISSION"), 51100:B (launch). boot63-66 OK with the heap fallback. boot66 (~10:15 PM): MISSION 1 IN-GAME (S_KOB,
   "Reach CIA safehouse", Benghazi market, ~19 fps, 1900 draws, 874 MB, out/shots66). Next: walk the mission.
+- RIGHT-EDGE STRIP FIXED (boot73): single-level depth fetches (depth restore, 1200x720) bound the whole 1216x720
+  pyramid level 0, so u spanned 1216 columns: depth stretched 1.3% and columns 1184-1199 read unwritten texels
+  1200-1215 (meshes 9c447/3c81 passed the depth test there). Now a top-left crop (DepthLevel0Crop);
+  SCDA_NO_DEPTH_CROP=1 = old. Found with SCDA_PIXEL_WATCH (boot69/71) + SCDA_TRACE_RESOLVE (boot70).
 - boot67 (2026-12-03 ~2 PM): WALKING WORKS in mission 1. Route file scratch/route67.txt (boot66 route; briefing
   presses 45000,45600,46300,47500,49500 + LY/RX/LX stick segments from 55000). out/shots67/fgrid.png: Sam walks
   the market alley, into the guarded square, down stairs, along a wall; no crash to frame 61200. Next: longer walk.
