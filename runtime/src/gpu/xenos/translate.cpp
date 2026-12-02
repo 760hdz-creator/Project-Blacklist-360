@@ -36,6 +36,8 @@ cbuffer SharedConstants : register(b2)
     uint4 g_TexSwizzle[8];   // per fetch slot: 0 = none, else 0x1000 | fetch swizzle (resolve copies)
     float4 g_Ucp[6];         // user clip planes PA_CL_UCP_0..5 (guest clip space)
     uint g_UcpEnable;        // bit n: plane n clips (PA_CL_CLIP_CNTL bits 0-5)
+    uint g_ExportBase;       // PS memexport window: guest physical byte base of g_Export
+    uint g_ExportBytes;      // and its size (0 = no window bound)
 };
 // Fetch-constant swizzle for textures bound raw (resolve copies): 0-3 = X-W, 4 = 0, 5 = 1.
 float4 TexSwizzle(float4 v, uint t)
@@ -116,6 +118,28 @@ float2 Dims2D(Texture2D<float4> t)
     t.GetDimensions(w, h);
     return float2(w, h);
 }
+
+#ifndef SCDA_VERTEX
+// PS memexport (eA = r32, eM0-4 = r33-37; Project Zero fresh fb50d74). Stream constant: eA.x = 0x40000000 |
+// base >> 2 (bits), eA.y = 2^23 + element index (float add), eA.z = 0x4B000000 | format info (bits 8-13
+// format, bit 17 integer), eA.w = 2^23 + a small count. g_Export is a window of guest physical memory
+// [g_ExportBase, +g_ExportBytes) the renderer seeds and copies back. Only k_8 (format 2): l3d visibility bytes.
+RWByteAddressBuffer g_Export : register(u7);
+void MemExport(float4 eA, float4 eM)
+{
+    const uint info = asuint(eA.z);
+    const int index = int(asuint(eA.y)) - 0x4B000000;
+    const uint addr = (asuint(eA.x) & 0x3FFFFFFF) * 4 + uint(index) - g_ExportBase;
+    if (((info >> 8) & 0x3F) != 2 || index < 0 || addr >= g_ExportBytes)
+        return;
+    const uint v = (info & 0x20000) ? uint(clamp(eM.x, 0.0, 255.0)) : uint(saturate(eM.x) * 255.0 + 0.5);
+    const uint shift = (addr & 3) * 8;
+    g_Export.InterlockedAnd(addr & ~3u, ~(0xFFu << shift));
+    g_Export.InterlockedOr(addr & ~3u, v << shift);
+    g_Export.InterlockedMin(4194296, addr); // written range [min, max] at the buffer's last 8 bytes:
+    g_Export.InterlockedMax(4194300, addr); // only that is copied back to guest RAM
+}
+#endif
 
 // Vertex shaders have no derivatives: sample mip 0 (SCDA_VERTEX is defined by CompileHlsl).
 #ifdef SCDA_VERTEX
@@ -359,6 +383,12 @@ void main(in uint iVertexId : SV_VertexID, out float4 oPos : SV_Position, out fl
         if (at != std::string::npos)
         {
             r.hlsl.replace(at, 10, "void xenos_main(");
+            // Param gen for memexport shaders: the guest-integer pixel (Blacklist/Conviction l3d visibility PS
+            // indexes objects by x + 256 y; pixel (0, 0) must give object 0). Others: the pixel centre.
+            if (r.hlsl.find("MemExport(r32") != std::string::npos)
+                r.hlsl += "\n#define PARAM_GEN_POS(p) floor((p) * g_PositionScale)\n";
+            else
+                r.hlsl += "\n#define PARAM_GEN_POS(p) ((p) * g_PositionScale)\n";
             r.hlsl += R"HLSL(
 float4 Clamp7e3(float4 c, uint n) { return (g_ColorClamp >> n) & 1 ? float4(clamp(c.rgb, 0.0, 31.875), saturate(c.a)) : c; }
 void main(in float4 iPos : SV_Position, in float4 iT[16] : TEXCOORD0, in bool iFace : SV_IsFrontFace,
@@ -368,7 +398,7 @@ void main(in float4 iPos : SV_Position, in float4 iT[16] : TEXCOORD0, in bool iF
     // geometry shader wrote there (0 for other primitives).
     float4 t[16] = iT;
     if (g_ParamGen)
-        t[g_ParamGen - 1] = float4(iPos.xy * g_PositionScale, iT[g_ParamGen - 1].zw);
+        t[g_ParamGen - 1] = float4(PARAM_GEN_POS(iPos.xy), iT[g_ParamGen - 1].zw);
     xenos_main(float4(iPos.xy * g_PositionScale, iPos.zw), t, iFace, oC0, oC1, oC2, oC3);
     oC0 = Clamp7e3(oC0, 0); oC1 = Clamp7e3(oC1, 1); oC2 = Clamp7e3(oC2, 2); oC3 = Clamp7e3(oC3, 3);
 }

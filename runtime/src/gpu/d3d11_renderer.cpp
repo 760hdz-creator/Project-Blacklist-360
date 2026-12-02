@@ -271,6 +271,42 @@ void main(uint3 id : SV_DispatchThreadID)
 }
 )HLSL";
 
+// Depth-source resolves (Hi-Z, Project Zero fresh 4402dfd): mode 0 copies guest pixel rect.xy + p of the
+// depth target (block = host texels per guest pixel, max of them) to dst p + dstOff; mode 1 reduces the
+// previous level (size rect.zw) 2x2 by max (farthest depth: conservative occluder depth).
+static const char kDepthPyramidCs[] = R"HLSL(
+Texture2D<float> src : register(t0);
+RWTexture2D<float> dst : register(u0);
+cbuffer P : register(b0) { int4 rect; int2 block; int mode; uint dstOff; };
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    uint w, h;
+    dst.GetDimensions(w, h);
+    const int2 p = int2(id.xy);
+    const int2 o = mode == 0 ? int2(dstOff & 0xFFFF, dstOff >> 16) : int2(0, 0);
+    if (p.x + o.x >= int(w) || p.y + o.y >= int(h))
+        return;
+    if (mode == 0 && (p.x >= rect.z || p.y >= rect.w))
+        return;
+    float m = 0.0;
+    if (mode == 0)
+    {
+        const int2 b = (rect.xy + p) * block;
+        for (int y = 0; y < block.y; y++)
+            for (int x = 0; x < block.x; x++)
+                m = max(m, src[b + int2(x, y)]);
+    }
+    else
+    {
+        for (int y = 0; y < 2; y++)
+            for (int x = 0; x < 2; x++)
+                m = max(m, src[min(p * 2 + int2(x, y), rect.zw - 1)]);
+    }
+    dst[p + o] = m;
+}
+)HLSL";
+
 // Depth resolve source: the depth plane of a depth target as R32_FLOAT.
 static const char kDepthCopyCs[] = R"HLSL(
 Texture2D<float> src : register(t0);
@@ -339,8 +375,10 @@ cbuffer SharedTail : register(b2)
 void main(point V v[1], inout TriangleStream<V> s)
 {
     const uint mm = asuint(scaleAndPoint.w);
-    float size = v[0].psize.x > 0.0 ? v[0].psize.x : scaleAndPoint.z;
-    size = clamp(size, float(mm & 0xFFFF) / 8.0, float(mm >> 16) / 8.0);
+    // PA_SU_POINT_MINMAX limits only a VS-exported size; PA_SU_POINT_SIZE is used as is (Xenia:
+    // point_vertex_diameter_min/max). Clamped, the 1 px l3d visibility points (min 2 px) wrote their
+    // neighbours' bytes (Project Zero fresh 999ebbf).
+    const float size = v[0].psize.x > 0.0 ? clamp(v[0].psize.x, float(mm & 0xFFFF) / 8.0, float(mm >> 16) / 8.0) : scaleAndPoint.z;
     const float2 h = 0.5 * size * windowToNdc.xy * v[0].pos.w;
     const uint gen = misc.w;
     [unroll] for (int i = 0; i < 4; i++)
@@ -389,6 +427,23 @@ struct DrawResources
     };
     std::unordered_map<uint32_t, DepthCopy> depthCopies;
     ComPtr<ID3D11ComputeShader> depthCopyCs;
+    ComPtr<ID3D11ComputeShader> depthPyramidCs; // kDepthPyramidCs (cbuffer = saturateRect)
+    // Depth-source resolves by destination base: R32_FLOAT copy of the depth rect + max mip chain, bound for
+    // k_24_8 fetches of that base (the l3d visibility PS samples the Hi-Z with register LOD).
+    struct DepthPyramid
+    {
+        ComPtr<ID3D11Texture2D> texture;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        std::vector<ComPtr<ID3D11ShaderResourceView>> mipSrv;
+        std::vector<ComPtr<ID3D11UnorderedAccessView>> mipUav;
+        uint32_t width = 0, height = 0;
+    };
+    std::unordered_map<uint32_t, DepthPyramid> depthPyramids;
+    // PS memexport window (MemExport, translate.cpp): UAV u7 over guest physical [exportBase, +exportBytes),
+    // seeded from guest RAM before the draw and copied back after it (fresh fb50d74).
+    ComPtr<ID3D11Buffer> exportBuf, exportStaging;
+    ComPtr<ID3D11UnorderedAccessView> exportUav;
+    uint32_t exportBase = 0, exportBytes = 0;
     uint32_t boundKeys[5] = {}; // RT0-3 + depth keys bound now; ~0u = none
     bool bound = false;         // boundKeys valid (false after the blit or a new frame)
     ColorTarget* boundTargets[4] = {}; // RT0-3 of the last BindRegisterState (null = unused)
@@ -680,6 +735,9 @@ bool D3D11Renderer::CreateDrawResources()
             r->memExportUav.Reset();
     }
     RuntimeLog("[d3d11] feature level %X, memory export %s\n", unsigned(m_device->GetFeatureLevel()), r->memExportUav ? "on" : "off");
+    auto zcs = CompileHlsl(kDepthPyramidCs, "cs_5_0", &error);
+    if (zcs.empty() || FAILED(m_device->CreateComputeShader(zcs.data(), zcs.size(), nullptr, &r->depthPyramidCs)))
+        RuntimeLog("[d3d11] depth pyramid shader: %s\n", error.c_str());
     auto dcs = CompileHlsl(kDepthCopyCs, "cs_5_0", &error);
     if (dcs.empty() || FAILED(m_device->CreateComputeShader(dcs.data(), dcs.size(), nullptr, &r->depthCopyCs)))
         printf("[d3d11] depth copy shader: %s\n", error.c_str()); // depth resolves then copy nothing
@@ -970,6 +1028,70 @@ static void MemExportApply(const uint32_t* rec)
     const uint32_t physical = ((x & 0x3FFFFFFF) << 2) + index * bytes;
     if (uint8_t* guest = (uint8_t*)PhysicalPtr(physical))
         memcpy(guest, words, bytes);
+}
+
+// PS memexport window (fresh fb50d74): seed with the guest bytes (elements the draw does not write keep
+// them), bind as u7 (after the colour targets); after the draw copy the written range back to guest RAM
+// (the CPU reads it: l3d visibility bytes). Blocks on the draw.
+static void PsExportBegin(ID3D11Device* device, ID3D11DeviceContext* context, DrawResources& r)
+{
+    if (!r.exportBytes)
+        return;
+    if (!r.exportBuf)
+    {
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = 4u << 20;
+        bd.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+        device->CreateBuffer(&bd, nullptr, &r.exportBuf);
+        D3D11_UNORDERED_ACCESS_VIEW_DESC ud{};
+        ud.Format = DXGI_FORMAT_R32_TYPELESS;
+        ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+        ud.Buffer.NumElements = bd.ByteWidth / 4;
+        ud.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+        if (r.exportBuf)
+            device->CreateUnorderedAccessView(r.exportBuf.Get(), &ud, &r.exportUav);
+        bd.BindFlags = 0;
+        bd.MiscFlags = 0;
+        bd.Usage = D3D11_USAGE_STAGING;
+        bd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        device->CreateBuffer(&bd, nullptr, &r.exportStaging);
+    }
+    if (!r.exportUav || !r.exportStaging)
+        return;
+    const D3D11_BOX box{ 0, 0, 0, (r.exportBytes + 3) & ~3u, 1, 1 };
+    context->UpdateSubresource(r.exportBuf.Get(), 0, &box, PhysicalPtr(r.exportBase), 0, 0);
+    static const uint32_t kNoRange[2] = { ~0u, 0 }; // MemExport's written [min, max]
+    const D3D11_BOX rangeBox{ (4u << 20) - 8, 0, 0, 4u << 20, 1, 1 };
+    context->UpdateSubresource(r.exportBuf.Get(), 0, &rangeBox, kNoRange, 0, 0);
+    ID3D11UnorderedAccessView* uav = r.exportUav.Get();
+    context->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL, nullptr, nullptr, 7, 1, &uav, nullptr);
+}
+
+static void PsExportEnd(ID3D11DeviceContext* context, DrawResources& r)
+{
+    if (!r.exportBytes || !r.exportUav || !r.exportStaging)
+        return;
+    ID3D11UnorderedAccessView* none = nullptr;
+    context->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL, nullptr, nullptr, 7, 1, &none, nullptr);
+    const D3D11_BOX box{ 0, 0, 0, (r.exportBytes + 3) & ~3u, 1, 1 };
+    const D3D11_BOX rangeBox{ (4u << 20) - 8, 0, 0, 4u << 20, 1, 1 };
+    context->CopySubresourceRegion(r.exportStaging.Get(), 0, 0, 0, 0, r.exportBuf.Get(), 0, &box);
+    context->CopySubresourceRegion(r.exportStaging.Get(), 0, (4u << 20) - 8, 0, 0, r.exportBuf.Get(), 0, &rangeBox);
+    D3D11_MAPPED_SUBRESOURCE map;
+    if (SUCCEEDED(context->Map(r.exportStaging.Get(), 0, D3D11_MAP_READ, 0, &map)))
+    {
+        const uint8_t* data = static_cast<const uint8_t*>(map.pData);
+        uint32_t lo, hi;
+        memcpy(&lo, data + (4u << 20) - 8, 4);
+        memcpy(&hi, data + (4u << 20) - 4, 4);
+        if (lo <= hi && hi < r.exportBytes) // only the bytes the draw wrote (and those between)
+            memcpy(const_cast<uint8_t*>(PhysicalPtr(r.exportBase)) + lo, data + lo, hi - lo + 1);
+        static uint32_t logged;
+        if (logged++ < 6)
+            RuntimeLog("[memexport] draw wrote phys 0x%08X..0x%08X (lo %u hi %u)\n", r.exportBase + lo, r.exportBase + hi, lo, hi);
+        context->Unmap(r.exportStaging.Get(), 0);
+    }
 }
 
 // Binds the export log (counter reset) for a vertex shader with memory export, after the draw's output
@@ -1585,6 +1707,8 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
     const SurfaceLayout layout = EdramSurfaceLayout(surface);
     SharedConstants shared = BuildSharedConstants(regs, layout.pitch, layout.sampleRows / layout.samplesY);
     const uint32_t targetScale = TargetScale(r, layout.samplePitch);
+    shared.exportBase = r.exportBase;
+    shared.exportBytes = r.exportBytes;
     shared.positionScale[0] = 1.0f / float(targetScale * layout.samplesX);
     shared.positionScale[1] = 1.0f / float(targetScale * layout.samplesY);
 
@@ -1782,6 +1906,14 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
                 t.format, t.width, t.height, t.depth, t.dimension, t.stacked, t.tiled, hit != r.resolved.end() ? hit->second.width : 0, hit != r.resolved.end() ? hit->second.height : 0,
                 hit != r.resolved.end() ? hit->second.destFormat : 0);
         }
+        // A depth-source resolve's destination fetched as k_24_8 / k_24_8_FLOAT: the depth pyramid
+        // (ExecuteResolve), by format first (the same address can hold a colour resolve of another format).
+        if (t.format == 22 || t.format == 23)
+            if (auto z = r.depthPyramids.find(t.physical & 0x1FFFF000); z != r.depthPyramids.end() && z->second.srv)
+            {
+                srvs[slot] = z->second.srv.Get();
+                continue;
+            }
         // A resolve target: guest memory there does not hold the image, the host copy does.
         // shortcut: matched by address and size only; entries are never invalidated.
         // SCDA_TRACE_STALE 19-map census (2026-10-29): no copy fetched after a CPU write in a later frame.
@@ -2597,6 +2729,35 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         m_lastSkipped++;
         return;
     }
+    // PS memexport (fresh fb50d74): the window is the first PS constant shaped like a memexport stream
+    // constant (x = 0x40000000 | dword address, y = 2^23, z = 2^23 exponent | format 2 (k_8), w = 2^23 + n).
+    // 64 KB window. SCDA_NO_MEMEXPORT=1: no window (writes dropped).
+    {
+        static const bool noMemExport = getenv("SCDA_NO_MEMEXPORT") != nullptr;
+        uint32_t base = 0, bytes = 0;
+        for (uint32_t c = 0; d.ps && d.ps->memExport && !noMemExport && c < 256 && !bytes; c++)
+        {
+            const uint32_t* k = r.regs.Data() + kRegAluConstants + 1024 + c * 4;
+            if ((k[0] >> 30) == 1 && k[1] == 0x4B000000 && (k[2] >> 23) == 0x96 && ((k[2] >> 8) & 0x3F) == 2 && (k[3] >> 23) == 0x96)
+            {
+                base = (k[0] & 0x3FFFFFFF) * 4;
+                bytes = std::min<uint32_t>(64u << 10, ~base + 1u);
+            }
+        }
+        static uint32_t logged;
+        if (d.ps && d.ps->memExport && logged++ < 9)
+        {
+            const uint32_t* c0 = r.regs.Data() + kRegAluConstants + 1024;
+            RuntimeLog("[memexport] PS %016llx window phys 0x%08X x%u (%u vertices) c0 %08X %08X %08X %08X c1 %08X %08X %08X %08X\n",
+                (unsigned long long)d.ps->hash, base, bytes, d.indexCount, c0[0], c0[1], c0[2], c0[3], c0[4], c0[5], c0[6], c0[7]);
+        }
+        if (base != r.exportBase || bytes != r.exportBytes)
+        {
+            r.exportBase = base;
+            r.exportBytes = bytes;
+            r.stateDirty = true;
+        }
+    }
     const uint32_t texSlots = ShaderTextureFetchSlots(*d.vs) | ShaderTextureFetchSlots(*d.ps);
     static const bool traceClearQuads = getenv("SCDA_TRACE_DEPTH_ALIAS") != nullptr;
     if (traceClearQuads && d.vs->hash == 0x10e10ea90b97dff6ull) // D3D clear quads: vertex 0 z + colour
@@ -2951,14 +3112,18 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         }
         TraceOutputMerger(r);
         MemExportBegin(m_context, r, d);
+        PsExportBegin(m_device, m_context, r);
         m_context->DrawIndexed(count, 0, 0);
+        PsExportEnd(m_context, r);
         MemExportEnd(m_context, r, d);
     }
     else
     {
         TraceOutputMerger(r);
         MemExportBegin(m_context, r, d);
+        PsExportBegin(m_device, m_context, r);
         m_context->Draw(d.indexCount, autoOffset);
+        PsExportEnd(m_context, r);
         MemExportEnd(m_context, r, d);
     }
     m_lastDrawn++;
@@ -3179,6 +3344,106 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
     DrawResources& r = *m_draw;
     ColorTarget* source = ColorTargetFor(m_device, m_context, r, EdramColorKey(res.colorInfo, res.surfaceInfo));
     // The copy source: the colour target, or for a depth resolve its depth plane as R32_FLOAT.
+    // Depth-source resolves: R32 copy of the depth rect + max mip chain at the destination base (fresh
+    // 4402dfd). A base inside an existing pyramid by whole 32x32 macro tiles (column-split predicated
+    // tiling: Blacklist's G-buffer depth, tile 1 at +0x14000) lands at its x/y offset in that pyramid.
+    // SCDA_NO_DEPTH_PYRAMID=1: off.
+    static const bool noDepthPyramid = getenv("SCDA_NO_DEPTH_PYRAMID") != nullptr;
+    if (ResolveCopies(res) && ResolveFromDepth(res) && !noDepthPyramid && r.depthPyramidCs)
+    {
+        const uint32_t depthKey = EdramDepthKey(res.depthInfo, res.surfaceInfo);
+        DepthTargetFor(m_device, m_context, r, depthKey);
+        auto zsrv = r.depthSrvs.find(depthKey);
+        const uint32_t w = ResolveWidth(res), h = ResolveHeight(res);
+        uint32_t base = res.destBase & 0x1FFFF000, dx = 0, dy = 0;
+        for (auto& [b, e] : r.depthPyramids)
+            if (b < base && e.width == w && e.height == h && e.texture)
+            {
+                const uint32_t off = base - b, tile = off / 4096, tilesPerRow = (w + 31) / 32;
+                if (off % 4096 == 0 && (tile / tilesPerRow) * 32 < h)
+                {
+                    dx = (tile % tilesPerRow) * 32;
+                    dy = (tile / tilesPerRow) * 32;
+                    base = b;
+                    break;
+                }
+            }
+        if (zsrv != r.depthSrvs.end() && zsrv->second && w && h && w <= 8192 && h <= 8192)
+        {
+            auto& z = r.depthPyramids[base];
+            if (z.width != w || z.height != h || !z.texture)
+            {
+                z = {};
+                D3D11_TEXTURE2D_DESC td{};
+                td.Width = w;
+                td.Height = h;
+                td.MipLevels = 0; // full chain
+                td.ArraySize = 1;
+                td.Format = DXGI_FORMAT_R32_FLOAT;
+                td.SampleDesc.Count = 1;
+                td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+                if (SUCCEEDED(m_device->CreateTexture2D(&td, nullptr, &z.texture)))
+                {
+                    z.texture->GetDesc(&td);
+                    m_device->CreateShaderResourceView(z.texture.Get(), nullptr, &z.srv);
+                    for (UINT m = 0; m < td.MipLevels; m++)
+                    {
+                        D3D11_SHADER_RESOURCE_VIEW_DESC vd{};
+                        vd.Format = td.Format;
+                        vd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+                        vd.Texture2D.MostDetailedMip = m;
+                        vd.Texture2D.MipLevels = 1;
+                        D3D11_UNORDERED_ACCESS_VIEW_DESC ud{};
+                        ud.Format = td.Format;
+                        ud.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
+                        ud.Texture2D.MipSlice = m;
+                        z.mipSrv.emplace_back();
+                        z.mipUav.emplace_back();
+                        m_device->CreateShaderResourceView(z.texture.Get(), &vd, &z.mipSrv.back());
+                        m_device->CreateUnorderedAccessView(z.texture.Get(), &ud, &z.mipUav.back());
+                    }
+                    z.width = w;
+                    z.height = h;
+                }
+            }
+            if (z.srv && !z.mipUav.empty())
+            {
+                m_context->OMSetRenderTargets(0, nullptr, nullptr);
+                r.bound = false;
+                r.srvShadow = false;
+                const SurfaceLayout layout = EdramSurfaceLayout(res.surfaceInfo);
+                const uint32_t scale = TargetScale(r, layout.samplePitch);
+                m_context->CSSetShader(r.depthPyramidCs.Get(), nullptr, 0);
+                m_context->CSSetConstantBuffers(0, 1, r.saturateRect.GetAddressOf());
+                const int32_t rx0 = res.hasRect ? std::max(res.rect[0], 0) : 0, ry0 = res.hasRect ? std::max(res.rect[1], 0) : 0;
+                const int32_t rw = res.hasRect ? std::max(res.rect[2] - rx0, 0) : int32_t(w), rh = res.hasRect ? std::max(res.rect[3] - ry0, 0) : int32_t(h);
+                uint32_t lw = w, lh = h;
+                for (size_t m = 0; m < z.mipUav.size(); m++)
+                {
+                    // level 0: rect.xy = source origin, rect.zw = rect size, dstOff = tile offset;
+                    // levels 1+: rect.zw = previous level's size.
+                    const int32_t q[8] = { rx0, ry0, m ? int32_t(std::max(w >> (m - 1), 1u)) : rw, m ? int32_t(std::max(h >> (m - 1), 1u)) : rh,
+                        int32_t(scale * layout.samplesX), int32_t(scale * layout.samplesY), m ? 1 : 0, int32_t(dx | (dy << 16)) };
+                    m_context->UpdateSubresource(r.saturateRect.Get(), 0, nullptr, q, 0, 0);
+                    ID3D11ShaderResourceView* srv = m ? z.mipSrv[m - 1].Get() : zsrv->second.Get();
+                    ID3D11UnorderedAccessView* uav = z.mipUav[m].Get();
+                    m_context->CSSetShaderResources(0, 1, &srv);
+                    m_context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+                    m_context->Dispatch((lw + 7) / 8, (lh + 7) / 8, 1);
+                    srv = nullptr;
+                    uav = nullptr;
+                    m_context->CSSetShaderResources(0, 1, &srv);
+                    m_context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+                    lw = std::max(lw / 2, 1u);
+                    lh = std::max(lh / 2, 1u);
+                }
+                static uint32_t logged;
+                if (logged++ < 6)
+                    RuntimeLog("[resolve] depth pyramid %08X %ux%u (%zu levels) at +%u,%u from depth key %08X\n", base, w, h, z.mipUav.size(), dx, dy, depthKey);
+                r.stateDirty = true;
+            }
+        }
+    }
     ColorTarget* copySource = ResolveFromDepth(res) ? nullptr : source;
     if (ResolveFromDepth(res) && ResolveCopies(res) && r.depthCopyCs)
     {
