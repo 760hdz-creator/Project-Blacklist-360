@@ -1,0 +1,3 @@
+# Functions only reached through data pointers, confirmed one at a time from the runtime's
+# "indirect call to unmapped guest address" stops (tools/fix_pointer_functions.py adds only these).
+0x8364F738  # first boot, lr 0x836514CC

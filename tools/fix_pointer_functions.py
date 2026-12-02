@@ -7,6 +7,10 @@ start when it points into code, is not a known start, and the instruction before
 unconditional b, or 0 padding). Entries go into a `# BEGIN pointer functions` block inside the functions array,
 sized up to the next known start. Rerun tools/recomp.sh afterwards.
 
+Only addresses listed in config/bl_pointer_functions.txt are added: the heuristic scan alone is too loose (adding
+all 47 of its Blacklist hits broke a function and the game asked for a 2.1 GB allocation at boot). The scan is
+printed as a list of candidates to check when the runtime reports an unmapped indirect call.
+
 usage: python -I tools/fix_pointer_functions.py
 """
 import bisect
@@ -21,6 +25,7 @@ MAP = ROOT / "generated" / "ppc_func_mapping.cpp"
 BASE = 0x82000000
 CODE = (0x824C0000, 0x83E5C300)                                 # .text + BINK + RADCODE (TU3)
 DATA = ((0x82000600, 0x3F6554), (0x83E65C00, 0x29F590))         # .rdata, .data
+CURATED = ROOT / "config" / "bl_pointer_functions.txt"
 BEGIN, END = "# BEGIN pointer functions (tools/fix_pointer_functions.py)", "# END pointer functions"
 
 
@@ -41,12 +46,17 @@ def main():
                 if p in (0x4E800020, 0) or ((p >> 26) == 18 and not p & 1):
                     found.add(v)
 
+    curated = {int(l.split()[0], 16) for l in CURATED.read_text().splitlines() if l.strip() and not l.startswith("#")}
+    print(f"scan candidates (not added unless listed in {CURATED.name}): {len(found)}")
+    found = {a for a in curated if a not in known} | (found & curated)
+
     text = CFG.read_text()
     m = re.search(re.escape(BEGIN) + r"(.*?)" + re.escape(END), text, re.S)
     sizes = {}
     if m:
         for a, s in re.findall(r"address = 0x([0-9A-F]+), size = 0x([0-9A-F]+)", m.group(1)):
-            sizes[int(a, 16)] = int(s, 16)
+            if int(a, 16) in curated:
+                sizes[int(a, 16)] = int(s, 16)
     for t in found:
         i = bisect.bisect_right(starts, t)
         sizes[t] = (starts[i] if i < len(starts) else t + 4) - t

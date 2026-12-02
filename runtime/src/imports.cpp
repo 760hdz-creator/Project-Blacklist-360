@@ -495,3 +495,16 @@ SCDA_IMPORT(RtlRaiseException)
     RuntimeLog("[fatal] exception 0x%08X at 0x%08X\n", code, GuestLoad32(record + 0xC));
     GuestFatal("RtlRaiseException", ctx);
 }
+
+// RtlCompareStringN(String1, Length1, String2, Length2): bytes up to the shorter length, then the lengths.
+SCDA_IMPORT(RtlCompareStringN)
+{
+    uint32_t a = ctx.r3.u32, la = ctx.r4.u32, b = ctx.r5.u32, lb = ctx.r6.u32;
+    uint32_t n = la < lb ? la : lb;
+    int32_t r = 0;
+    for (uint32_t i = 0; i < n && !r; i++)
+        r = int32_t(g_base[a + i]) - int32_t(g_base[b + i]);
+    if (!r)
+        r = int32_t(la) - int32_t(lb);
+    ctx.r3.u64 = uint64_t(int64_t(r));
+}

@@ -141,3 +141,24 @@ SCDA_IMPORT(MmQueryStatistics)
     ctx.r3.u64 = 0;
 }
 
+
+// MmCreateKernelStack(StackSize, Unknown) -> top of a new stack (Xenia: allocate, return base + size).
+// Blacklist creates its own stacks this way at boot; the logging stub returned 0 and the game dereferenced it
+// (sub_834ED760, guest 0x128).
+SCDA_IMPORT(MmCreateKernelStack)
+{
+    uint32_t size = (ctx.r3.u32 + 0xFFF) & ~0xFFFu;
+    if (!size)
+        size = 0x10000;
+    uint32_t stack = GuestAllocVirtual(size, (ctx.r3.u32 & 0xF000) ? 0x1000 : 0x10000);
+    ctx.r3.u64 = stack ? stack + size : 0;
+}
+
+// MmDeleteKernelStack(StackBase (top), StackLimit (bottom))
+SCDA_IMPORT(MmDeleteKernelStack)
+{
+    uint32_t top = ctx.r3.u32, bottom = ctx.r4.u32;
+    if (top > bottom && bottom)
+        GuestFreeVirtual(bottom, top - bottom);
+    ctx.r3.u64 = 0;
+}

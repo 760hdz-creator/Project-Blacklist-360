@@ -60,7 +60,6 @@ SCDA_IMPORT(XamTaskSchedule) { ImportStub("XamTaskSchedule", ctx); }
 SCDA_IMPORT(XamNuiGetDeviceStatus) { ImportStub("XamNuiGetDeviceStatus", ctx); }
 SCDA_IMPORT(XMsgCancelIORequest) { ImportStub("XMsgCancelIORequest", ctx); }
 SCDA_IMPORT(RtlCaptureContext) { ImportStub("RtlCaptureContext", ctx); }
-SCDA_IMPORT(RtlCompareStringN) { ImportStub("RtlCompareStringN", ctx); }
 SCDA_IMPORT(NtDeviceIoControlFile) { ImportStub("NtDeviceIoControlFile", ctx); }
 SCDA_IMPORT(XexLoadImageHeaders) { ImportStub("XexLoadImageHeaders", ctx); }
 SCDA_IMPORT(FscSetCacheElementCount) { ImportStub("FscSetCacheElementCount", ctx); }
@@ -76,8 +75,6 @@ SCDA_IMPORT(XeKeysConsolePrivateKeySign) { ImportStub("XeKeysConsolePrivateKeySi
 SCDA_IMPORT(IoDismountVolume) { ImportStub("IoDismountVolume", ctx); }
 SCDA_IMPORT(ExFreePool) { ImportStub("ExFreePool", ctx); }
 SCDA_IMPORT(ExAllocatePool) { ImportStub("ExAllocatePool", ctx); }
-SCDA_IMPORT(MmCreateKernelStack) { ImportStub("MmCreateKernelStack", ctx); }
-SCDA_IMPORT(MmDeleteKernelStack) { ImportStub("MmDeleteKernelStack", ctx); }
 SCDA_IMPORT(NtReadFileScatter) { ImportStub("NtReadFileScatter", ctx); }
 SCDA_IMPORT(IoInvalidDeviceRequest) { ImportStub("IoInvalidDeviceRequest", ctx); }
 SCDA_IMPORT(ObReferenceObject) { ImportStub("ObReferenceObject", ctx); }
