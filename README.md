@@ -37,13 +37,14 @@ What works today:
 - The game boots, plays the logos and the intro video, and reaches the menus and the difficulty select.
 - The first mission (the Guam prologue) loads and draws correctly, and Sam can move around. Audio is decoded (not yet checked by ear).
 - It runs at about **24 frames per second** in the prologue (the target is a steady 30).
-- "Skip Introduction" works: the game plays the videos after the prologue, a story scene on the Paladin (the
-  team's plane), and then you control Sam on the Paladin at the mission table (the SMI). A 17-minute test run
-  through all of this finished with no crash.
+- "Skip Introduction" reaches the Paladin (the team's plane) in some runs: the videos after the prologue, a
+  story scene, then Sam at the mission table (the SMI). See "What doesn't work yet".
 - Both discs are merged into one game folder, so no disc swap is ever needed.
 
 What doesn't work yet:
 
+- Loading the Paladin often runs out of memory (it got through in 1 of 3 test runs). The game's memory pool
+  keeps what the prologue used and grows past what an Xbox 360 has. Being worked on.
 - Starting a mission from the Paladin has not been tested yet.
 - A thin light strip shows at the right edge of the picture.
 - Speed still needs work (about 70 round trips between the game and the graphics side every frame).
@@ -56,7 +57,7 @@ Frames the game itself saved during a test run (not screen captures), in the pro
 
 ![Prologue, Sam by the rocks](docs/screens/prologue_rocks.jpg)
 
-On the Paladin, after skipping the introduction:
+On the Paladin, after skipping the introduction (from the one test run that got through):
 
 ![Paladin, story scene](docs/screens/paladin_cutscene.jpg)
 
@@ -77,11 +78,9 @@ On the Paladin, after skipping the introduction:
 - **Speed: about 5 to 24 fps.** The game waits on the graphics side about 70 times a frame. Each wait used to
   cost a few milliseconds of polling; now the threads wake each other right away.
 - **Audio.** The game drives the Xbox 360 audio chip directly; those commands now reach our audio decoder.
-- **Skip Introduction / the Paladin.** Loading the Paladin ran out of memory. The game sizes its main memory pool
-  from how much memory the system says is free. We copied that number from the Xenia emulator (768 MB), which is
-  more than a real Xbox 360 has, so the game grabbed far more than it would on a console. The free memory we
-  report now matches a real 512 MB console, and the Paladin loads. Memory requests also now take 4 KB pages like
-  the console's, instead of 64 KB each.
+- **Memory reporting.** The free memory the game is told about now matches a real 512 MB console (it was copied
+  from the Xenia emulator, 768 MB), and small memory requests use 4 KB pages like the console's. These are
+  correct, but they do not fix the Paladin load yet: the game still keeps the prologue's memory.
 
 ## How it's built
 
