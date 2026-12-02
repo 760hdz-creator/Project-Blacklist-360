@@ -29,9 +29,24 @@ SCDA_IMPORT(NtAllocateVirtualMemory)
             return;
         }
     }
+    // SCDA_TITLE_MEM_MB=<n>: console-like budget, new allocations fail once the title's live allocations
+    // would pass n MB (a 360 has 512 MB; Blacklist grows its pools until allocation fails).
+    else if (static const uint64_t budget = getenv("SCDA_TITLE_MEM_MB") ? uint64_t(atoi(getenv("SCDA_TITLE_MEM_MB"))) << 20 : 0;
+             budget && GuestTitleAllocatedBytes() + size > budget)
+    {
+        static int n = 0;
+        if (n++ < 20 || !(n & 1023))
+            RuntimeLog("[mem] title budget: NtAllocateVirtualMemory 0x%X refused (%llu MB live) lr 0x%08X (#%d)\n", size,
+                (unsigned long long)(GuestTitleAllocatedBytes() >> 20), uint32_t(ctx.lr), n);
+        ctx.r3.u64 = kStatusNoMemory;
+        return;
+    }
     // Tag: the guest caller; through XAPI VirtualAlloc (sub_834E3F00, frame 96) its caller's lr at r1+88.
     else if ((GuestAllocTag(uint32_t(ctx.lr) == 0x834E3F24 ? GuestLoad32(ctx.r1.u32 + 88) : uint32_t(ctx.lr)),
-                 !(addr = GuestAllocVirtual(size, 0x10000))))
+                 // Page-aligned (4 KB, 64 KB for large pages) like the 360 kernel / Xenia: a 64 KB alignment for
+                 // every request made Blacklist's thousands of 4 KB reservations waste ~60 KB each (campaign
+                 // load 250 -> 688 MB, hub load out of memory). SCDA_ALLOC_ALIGN64K=1: old behaviour.
+                 !(addr = GuestAllocVirtual(size, getenv("SCDA_ALLOC_ALIGN64K") ? 0x10000 : page))))
     {
         ctx.r3.u64 = kStatusNoMemory;
         return;
