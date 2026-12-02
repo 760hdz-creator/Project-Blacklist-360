@@ -36,7 +36,11 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   depth resolve 009F5000 fetched as k_24_8_FLOAT (fmt 23) -> now our depth pyramid (column tiles merged). Band =
   depth test passing over near geometry. boot44 A/B SCDA_NO_DEPTH_PYRAMID=1: band thinner.
   Fixed part (this commit): single-level k_24_8 fetches bind pyramid level 0 only. boot45 (out/shots45/fgrid.png):
-  30500 thin horizon line only, 32000 (camera turned) still a mid-screen band. Next: pixel-watch a band pixel in
+  30500 thin horizon line only, 32000 (camera turned) still a mid-screen band. boot46 pixel+depth watch (32000, 600,280): G-buffer depth there 0.0046
+  (draw 209), depth RESTORE draw 429 (vs 097ac8b1f3a3da50 ps fdde0fe29a71e030) writes 0 -> horizon strip (draw 664,
+  zctl 744766 GEQUAL, depth 1.4e-6) passes. Reversed Z. So the restore loses small depths (exp_adjust from 4ffcc99 on
+  the k_24_8_FLOAT fetch? shader encoding?). boot47 dumps its HLSL to out/hlsl47 (+SCDA_TRACE_TFETCH).
+  Old next: pixel-watch a band pixel in
   32000-like view; check whether the restored depth (draw 470) covers terrain/foliage drawn outside the G-buffer
   depth resolve, and the restore's scissor (sc 00018000) / column tiles. Suspects: pyramid tile merge,
   D24FS8 (20e4) vs our linear float, restore shader expectations. HLSL in out/hlsl43.
