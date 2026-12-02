@@ -37,15 +37,19 @@ What works today:
 - The game boots, plays the logos and the intro video, and reaches the menus and the difficulty select.
 - The first mission (the Guam prologue) loads and draws correctly, and Sam can move around. Audio is decoded (not yet checked by ear).
 - It runs at about **24 frames per second** in the prologue (the target is a steady 30).
-- "Skip Introduction" reaches the Paladin (the team's plane) in some runs: the videos after the prologue, a
-  story scene, then Sam at the mission table (the SMI). See "What doesn't work yet".
+- "Skip Introduction" reaches the Paladin (the team's plane): the videos after the prologue, a story scene,
+  then Sam at the mission table (the SMI). Using the SMI works: the screen calibration, the world map, the
+  tutorial pop-up and the first mission's overview ("Safehouse", Benghazi) with its Start Briefing button.
+  This needs a memory workaround for now (see below); the last two test runs got through with it.
 - Both discs are merged into one game folder, so no disc swap is ever needed.
 
 What doesn't work yet:
 
-- Loading the Paladin often runs out of memory (it got through in 1 of 3 test runs). The game's memory pool
-  keeps what the prologue used and grows past what an Xbox 360 has. Being worked on.
-- Starting a mission from the Paladin has not been tested yet.
+- The game uses far more memory than an Xbox 360 has (about 1 GB in its main pool by the time the SMI is open,
+  where a console has 512 MB in total). It keeps what the prologue used. For now the PC side simply gives it
+  more room; without that, loading the Paladin ran out of memory in 2 of 3 runs. The real cause is being
+  worked on.
+- Starting the first mission from the SMI is being tested now.
 - A thin light strip shows at the right edge of the picture.
 - Speed still needs work (about 70 round trips between the game and the graphics side every frame).
 
@@ -57,11 +61,17 @@ Frames the game itself saved during a test run (not screen captures), in the pro
 
 ![Prologue, Sam by the rocks](docs/screens/prologue_rocks.jpg)
 
-On the Paladin, after skipping the introduction (from the one test run that got through):
+On the Paladin, after skipping the introduction:
 
 ![Paladin, story scene](docs/screens/paladin_cutscene.jpg)
 
 ![Paladin, Sam at the SMI](docs/screens/paladin_smi.jpg)
+
+The SMI, with the first mission:
+
+![SMI, world map](docs/screens/smi_map.jpg)
+
+![SMI, first mission overview](docs/screens/smi_mission1.jpg)
 
 ### Recent progress (2026-12-01 to 12-02)
 
