@@ -465,6 +465,9 @@ struct DrawResources
     ComPtr<ID3D11Buffer> exportBuf, exportStaging;
     ComPtr<ID3D11UnorderedAccessView> exportUav;
     uint32_t exportBase = 0, exportBytes = 0;
+    // The last export draw's window, copied into exportStaging but not yet written back (FlushPsExport).
+    bool exportPending = false;
+    uint32_t exportPendingBase = 0, exportPendingBytes = 0;
     uint32_t boundKeys[5] = {}; // RT0-3 + depth keys bound now; ~0u = none
     bool bound = false;         // boundKeys valid (false after the blit or a new frame)
     ColorTarget* boundTargets[4] = {}; // RT0-3 of the last BindRegisterState (null = unused)
@@ -1063,6 +1066,29 @@ static void MemExportApply(const uint32_t* rec)
 // PS memexport window (fresh fb50d74): seed with the guest bytes (elements the draw does not write keep
 // them), bind as u7 (after the colour targets); after the draw copy the written range back to guest RAM
 // (the CPU reads it: l3d visibility bytes). Blocks on the draw.
+// Writes the pending window back to guest RAM (waits for the GPU to reach its copy). Runs before every
+// fence (the title reads the bytes behind one), before an export draw over another window, and at the end
+// of every Frame (fresh 8dad415).
+static void FlushPsExport(ID3D11DeviceContext* context, DrawResources& r)
+{
+    if (!r.exportPending)
+        return;
+    r.exportPending = false;
+    D3D11_MAPPED_SUBRESOURCE map;
+    if (FAILED(context->Map(r.exportStaging.Get(), 0, D3D11_MAP_READ, 0, &map)))
+        return;
+    const uint8_t* data = static_cast<const uint8_t*>(map.pData);
+    uint32_t lo, hi;
+    memcpy(&lo, data + (4u << 20) - 8, 4);
+    memcpy(&hi, data + (4u << 20) - 4, 4);
+    if (lo <= hi && hi < r.exportPendingBytes) // only the bytes the draws wrote (and those between)
+        memcpy(const_cast<uint8_t*>(PhysicalPtr(r.exportPendingBase)) + lo, data + lo, hi - lo + 1);
+    static uint32_t logged;
+    if (logged++ < 6)
+        RuntimeLog("[memexport] wrote back phys 0x%08X..0x%08X\n", r.exportPendingBase + lo, r.exportPendingBase + hi);
+    context->Unmap(r.exportStaging.Get(), 0);
+}
+
 static void PsExportBegin(ID3D11Device* device, ID3D11DeviceContext* context, DrawResources& r)
 {
     if (!r.exportBytes)
@@ -1089,11 +1115,18 @@ static void PsExportBegin(ID3D11Device* device, ID3D11DeviceContext* context, Dr
     }
     if (!r.exportUav || !r.exportStaging)
         return;
-    const D3D11_BOX box{ 0, 0, 0, (r.exportBytes + 3) & ~3u, 1, 1 };
-    context->UpdateSubresource(r.exportBuf.Get(), 0, &box, PhysicalPtr(r.exportBase), 0, 0);
-    static const uint32_t kNoRange[2] = { ~0u, 0 }; // MemExport's written [min, max]
-    const D3D11_BOX rangeBox{ (4u << 20) - 8, 0, 0, 4u << 20, 1, 1 };
-    context->UpdateSubresource(r.exportBuf.Get(), 0, &rangeBox, kNoRange, 0, 0);
+    // Back-to-back export draws over the same window (the l3d pass issues 3-4 per frame): the buffer
+    // already holds the guest bytes plus the earlier draws' writes; keep it and its [min, max].
+    const bool chained = r.exportPending && r.exportPendingBase == r.exportBase && r.exportPendingBytes == r.exportBytes;
+    if (!chained)
+    {
+        FlushPsExport(context, r);
+        const D3D11_BOX box{ 0, 0, 0, (r.exportBytes + 3) & ~3u, 1, 1 };
+        context->UpdateSubresource(r.exportBuf.Get(), 0, &box, PhysicalPtr(r.exportBase), 0, 0);
+        static const uint32_t kNoRange[2] = { ~0u, 0 }; // MemExport's written [min, max]
+        const D3D11_BOX rangeBox{ (4u << 20) - 8, 0, 0, 4u << 20, 1, 1 };
+        context->UpdateSubresource(r.exportBuf.Get(), 0, &rangeBox, kNoRange, 0, 0);
+    }
     ID3D11UnorderedAccessView* uav = r.exportUav.Get();
     context->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL, nullptr, nullptr, 7, 1, &uav, nullptr);
 }
@@ -1108,20 +1141,13 @@ static void PsExportEnd(ID3D11DeviceContext* context, DrawResources& r)
     const D3D11_BOX rangeBox{ (4u << 20) - 8, 0, 0, 4u << 20, 1, 1 };
     context->CopySubresourceRegion(r.exportStaging.Get(), 0, 0, 0, 0, r.exportBuf.Get(), 0, &box);
     context->CopySubresourceRegion(r.exportStaging.Get(), 0, (4u << 20) - 8, 0, 0, r.exportBuf.Get(), 0, &rangeBox);
-    D3D11_MAPPED_SUBRESOURCE map;
-    if (SUCCEEDED(context->Map(r.exportStaging.Get(), 0, D3D11_MAP_READ, 0, &map)))
-    {
-        const uint8_t* data = static_cast<const uint8_t*>(map.pData);
-        uint32_t lo, hi;
-        memcpy(&lo, data + (4u << 20) - 8, 4);
-        memcpy(&hi, data + (4u << 20) - 4, 4);
-        if (lo <= hi && hi < r.exportBytes) // only the bytes the draw wrote (and those between)
-            memcpy(const_cast<uint8_t*>(PhysicalPtr(r.exportBase)) + lo, data + lo, hi - lo + 1);
-        static uint32_t logged;
-        if (logged++ < 6)
-            RuntimeLog("[memexport] draw wrote phys 0x%08X..0x%08X (lo %u hi %u)\n", r.exportBase + lo, r.exportBase + hi, lo, hi);
-        context->Unmap(r.exportStaging.Get(), 0);
-    }
+    r.exportPending = true;
+    r.exportPendingBase = r.exportBase;
+    r.exportPendingBytes = r.exportBytes;
+    // SCDA_MEMEXPORT_SYNC=1: write back right after the draw (old behaviour).
+    static const bool sync = getenv("SCDA_MEMEXPORT_SYNC") != nullptr;
+    if (sync)
+        FlushPsExport(context, r);
 }
 
 // Binds the export log (counter reset) for a vertex shader with memory export, after the draw's output
@@ -3478,6 +3504,7 @@ void D3D11Renderer::ExecuteQuery(const OcclusionQuery& q)
 void D3D11Renderer::ExecuteFence(const Fence& f)
 {
     DrawResources& r = *m_draw;
+    FlushPsExport(m_context, r); // the title reads exported bytes behind a fence
     if (r.pendingQueries.empty() && r.pendingFences.empty())
     {
         Frames().VisibleWrite([&] { WriteFence(f); return true; });
@@ -4313,6 +4340,7 @@ void D3D11Renderer::Present(const Frame& frame)
             }
         }
         ApplyRegisterWrites(frame, frame.regWrites.size()); // draws past SCDA_DRAW_LIMIT still wrote registers
+        FlushPsExport(m_context, r);
         for (; nextFence < frame.fences.size(); nextFence++) // past SCDA_DRAW_LIMIT
             ExecuteFence(frame.fences[nextFence]);
         if (r.activeQuery && !frame.partial) // begun but never ended this frame: drop it
