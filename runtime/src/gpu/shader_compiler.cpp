@@ -17,7 +17,7 @@
 #include <perf.h>
 
 // Bump when the translator or shader_common changes: old disk entries are then ignored.
-static constexpr uint32_t kTranslatorVersion = 28; // v28: fresh v33-v35 (setp_*_push, vfetch index floor, X3511 loop fallback), cube direction, light list; v27: tx_coord_denorm (fresh 081f0f3), colour exp bias + tfetch exp_adjust (fresh 4ffcc99); v26: PS memexport (MemExport, u7 window), param-gen integer pixel for memexport PS; v25: VS memexport log; v25: memory export (eA/eM# -> g_MemExportLog u7); v24: sky nudge only for w > 0 (behind-camera vertices); v22: user clip planes (v21: far-only sky depth nudge in XenosViewport; v20: PRED_SET_INV 1 -> 0)
+static constexpr uint32_t kTranslatorVersion = 29; // v29: PS depth export (oDepth -> SV_Depth); v28: fresh v33-v35 (setp_*_push, vfetch index floor, X3511 loop fallback), cube direction, light list; v27: tx_coord_denorm (fresh 081f0f3), colour exp bias + tfetch exp_adjust (fresh 4ffcc99); v26: PS memexport (MemExport, u7 window), param-gen integer pixel for memexport PS; v25: VS memexport log; v25: memory export (eA/eM# -> g_MemExportLog u7); v24: sky nudge only for w > 0 (behind-camera vertices); v22: user clip planes (v21: far-only sky depth nudge in XenosViewport; v20: PRED_SET_INV 1 -> 0)
 static constexpr uint32_t kCacheMagic = 0x53444353; // "SCDS"
 
 struct CacheHeader

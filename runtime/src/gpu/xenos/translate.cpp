@@ -405,6 +405,21 @@ void main(in uint iVertexId : SV_VertexID, out float4 oPos : SV_Position, out fl
             r.hlsl.replace(at, 10, "void xenos_main(");
             // Param gen for memexport shaders: the guest-integer pixel (Blacklist/Conviction l3d visibility PS
             // indexes objects by x + 256 y; pixel (0, 0) must give object 0). Others: the pixel centre.
+            // Depth export (oDepth written): it was a local of xenos_main and never reached the target, so a
+            // depth-restore quad (Blacklist draw 470: G-buffer depth back into EDRAM) wrote its own z, 0.
+            // Such shaders get a file-scope oDepth and an SV_Depth output; others keep early depth.
+            size_t depthUses = 0;
+            for (size_t p = r.hlsl.find("oDepth"); p != std::string::npos; p = r.hlsl.find("oDepth", p + 1))
+                depthUses++;
+            const std::string kDecl = "\tfloat oDepth = 0.0;";
+            if (depthUses > 1 && r.hlsl.find(kDecl) != std::string::npos)
+            {
+                r.hlsl.replace(r.hlsl.find(kDecl), kDecl.size(), "\toDepth = 0.0;");
+                r.hlsl.insert(r.hlsl.find("void xenos_main("), "static float oDepth;\n");
+                r.hlsl += "\n#define PS_DEPTH_PARAM , out float oDepthOut : SV_Depth\n#define PS_DEPTH_STORE oDepthOut = oDepth;\n";
+            }
+            else
+                r.hlsl += "\n#define PS_DEPTH_PARAM\n#define PS_DEPTH_STORE\n";
             if (r.hlsl.find("MemExport(r32") != std::string::npos)
                 r.hlsl += "\n#define PARAM_GEN_POS(p) floor((p) * g_PositionScale)\n";
             else
@@ -412,7 +427,7 @@ void main(in uint iVertexId : SV_VertexID, out float4 oPos : SV_Position, out fl
             r.hlsl += R"HLSL(
 float4 Clamp7e3(float4 c, uint n) { return (g_ColorClamp >> n) & 1 ? float4(clamp(c.rgb, 0.0, 31.875), saturate(c.a)) : c; }
 void main(in float4 iPos : SV_Position, in float4 iT[16] : TEXCOORD0, in bool iFace : SV_IsFrontFace,
-    out float4 oC0 : SV_Target0, out float4 oC1 : SV_Target1, out float4 oC2 : SV_Target2, out float4 oC3 : SV_Target3)
+    out float4 oC0 : SV_Target0, out float4 oC1 : SV_Target1, out float4 oC2 : SV_Target2, out float4 oC3 : SV_Target3 PS_DEPTH_PARAM)
 {
     // Param gen: pixel position (guest pixels) in xy; zw keep the point sprite coordinate the point
     // geometry shader wrote there (0 for other primitives).
@@ -420,6 +435,7 @@ void main(in float4 iPos : SV_Position, in float4 iT[16] : TEXCOORD0, in bool iF
     if (g_ParamGen)
         t[g_ParamGen - 1] = float4(PARAM_GEN_POS(iPos.xy), iT[g_ParamGen - 1].zw);
     xenos_main(float4(iPos.xy * g_PositionScale, iPos.zw), t, iFace, oC0, oC1, oC2, oC3);
+    PS_DEPTH_STORE
     // Exponent bias after the alpha test (xenos_main), before the 7e3 clamp and blending (Xenia).
     oC0 *= g_ColorExpBias.x; oC1 *= g_ColorExpBias.y; oC2 *= g_ColorExpBias.z; oC3 *= g_ColorExpBias.w;
     oC0 = Clamp7e3(oC0, 0); oC1 = Clamp7e3(oC1, 1); oC2 = Clamp7e3(oC2, 2); oC3 = Clamp7e3(oC3, 3);
