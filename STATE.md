@@ -20,7 +20,11 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   query's fence; our fences are written only when the renderer reaches them -> 4.7 fps. Deferred memexport
   (this commit) did not change it. boot40 SCDA_CP_FENCES=2: WORSE (frame 26500 at 675 s, never reached 27500). Next: Tracy gameplay trace (scratch/trace_gameplay.sh -> out/perf/gp1.*). fresh e0c2679 (GetData
   sleeps), 9b5f895, 0d5025e not ported yet.
-- Speed now ~4.7 game fps in the prologue (26500->28000 in 318 s), render 27 ms/frame.
+- SPEED FIX (~9:00 AM): 4.9 -> 23.7 fps (Tracy gp2 vs gp3, out/perf/gp*.report.txt): interrupts delivered on an
+  event (fresh f39d5bd), CP idle spins 300 us on WPTR then waits on a wake event (SCDA_CP_SPIN_US, SCDA_IRQ_POLL).
+  Renderer zones added (render frame/draw/resolve/bind state/fence/memexport flush/vertex upload). Still ~71
+  partial frames per presented frame (GetData round trips); renderer ~50% busy. Trace: sh scratch/trace_gameplay.sh.
+- (old) Speed was ~4.7 game fps in the prologue (26500->28000 in 318 s), render 27 ms/frame.
 - Open, in order: (1) flat pale band across the middle (water plane / reflection?); (2) sky too bright
   vs reference (dark stormy dusk; check exp bias: fresh "colour exp bias" + tfetch exp_adjust commits);
   (3) SPEED: render 26-28 ms/frame and slow game (frame 26000 at 602 s, 28000 at 982 s): synchronous memexport

@@ -272,6 +272,14 @@ static void ResetForRelaunch()
     CommandProcessorReset();
 }
 
+// Idle CP thread wake-up (fresh f39d5bd): it polls the ring write pointer, see the tick loop.
+static HANDLE CpWakeEvent()
+{
+    static const HANDLE h = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    return h;
+}
+void CommandProcessorWake() { SetEvent(CpWakeEvent()); }
+
 void CommandProcessorResetForRelaunch()
 {
     if (!g_cpThreadRunning)
@@ -735,7 +743,36 @@ void CommandProcessorStart()
                 if (!idle)
                     TimelineEvent('S');
                 idle = true;
-                Sleep(1);
+                // Guest register writes land in memory (no hook): watch the ring write pointer for a short
+                // spin first (GetData polls kick the ring and wait on the GPU, ~70 round trips a frame in
+                // Blacklist's prologue), then sleep 1 ms or until CommandProcessorWake.
+                // SCDA_CP_SPIN_US=<n> (default 300, 0 = old Sleep(1)).
+                static const long spinUs = getenv("SCDA_CP_SPIN_US") ? atol(getenv("SCDA_CP_SPIN_US")) : 300;
+                const uint32_t wptr = GpuRegister(kRegCpRbWptr);
+                bool moved = false;
+                if (spinUs > 0)
+                {
+                    LARGE_INTEGER f, t0, t;
+                    QueryPerformanceFrequency(&f);
+                    QueryPerformanceCounter(&t0);
+                    for (uint32_t i = 0;; i++)
+                    {
+                        if (GpuRegister(kRegCpRbWptr) != wptr)
+                        {
+                            moved = true;
+                            break;
+                        }
+                        QueryPerformanceCounter(&t);
+                        if ((t.QuadPart - t0.QuadPart) * 1000000 / f.QuadPart >= spinUs)
+                            break;
+                        if (i & 15)
+                            YieldProcessor();
+                        else
+                            SwitchToThread();
+                    }
+                }
+                if (!moved)
+                    WaitForSingleObject(CpWakeEvent(), 1); // was Sleep(1)
             }
             else if (idle)
             {

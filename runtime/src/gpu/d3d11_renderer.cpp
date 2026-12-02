@@ -1071,6 +1071,7 @@ static void MemExportApply(const uint32_t* rec)
 // of every Frame (fresh 8dad415).
 static void FlushPsExport(ID3D11DeviceContext* context, DrawResources& r)
 {
+    BL_ZONE("memexport flush");
     if (!r.exportPending)
         return;
     r.exportPending = false;
@@ -1507,6 +1508,7 @@ static ID3D11DepthStencilView* DepthTargetFor(ID3D11Device* device, ID3D11Device
 // already in the buffer (a range the CPU rewrote between draws is uploaded again).
 void D3D11Renderer::UploadVertexMemory(const DrawCall& d, const Frame& frame)
 {
+    BL_ZONE("vertex upload");
     DrawResources& r = *m_draw;
     constexpr uint32_t kMaxMemory = 512u << 20;
     for (uint32_t index : d.memory)
@@ -1791,6 +1793,7 @@ static void AliasedClearColor(const RegisterFile& regs, float rgba[4])
 
 void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlots)
 {
+    BL_ZONE("bind state");
     DrawResources& r = *m_draw;
     for (uint32_t pixel = 0; pixel < 2; pixel++)
     {
@@ -2486,6 +2489,7 @@ void D3D11Renderer::TraceOutputMerger(DrawResources& r)
 
 void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
 {
+    BL_ZONE("draw");
     DrawResources& r = *m_draw;
     ApplyRegisterWrites(frame, d.regWritesEnd);
     if (RegDedupCheck() && ConstantsHash(r.regs) != d.constantsHash)
@@ -3503,6 +3507,7 @@ void D3D11Renderer::ExecuteQuery(const OcclusionQuery& q)
 // answer, WritePendingFences). The title reads query counts behind a passed fence.
 void D3D11Renderer::ExecuteFence(const Fence& f)
 {
+    BL_ZONE("fence");
     DrawResources& r = *m_draw;
     FlushPsExport(m_context, r); // the title reads exported bytes behind a fence
     if (r.pendingQueries.empty() && r.pendingFences.empty())
@@ -3575,6 +3580,7 @@ void D3D11Renderer::PollQueries()
 
 void D3D11Renderer::ExecuteResolve(const Resolve& res)
 {
+    BL_ZONE("resolve");
     DrawResources& r = *m_draw;
     ColorTarget* source = ColorTargetFor(m_device, m_context, r, EdramColorKey(res.colorInfo, res.surfaceInfo));
     // The copy source: the colour target, or for a depth resolve its depth plane as R32_FLOAT.
@@ -4184,6 +4190,7 @@ static std::vector<uint32_t> ReadTarget(ID3D11Device* device, ID3D11DeviceContex
 
 void D3D11Renderer::Present(const Frame& frame)
 {
+    BL_ZONE("render frame");
     // Lost back buffer (failed resize) or device: rebuild everything for the current size.
     if (!m_backBuffer)
     {
