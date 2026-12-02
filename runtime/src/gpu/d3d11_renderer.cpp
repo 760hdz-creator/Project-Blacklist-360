@@ -250,7 +250,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 static const char kSaturateCs[] = R"HLSL(
 Texture2D<float4> src : register(t0);
 RWTexture2D<float4> dst : register(u0);
-cbuffer Rect : register(b0) { int4 rect; int dy; int2 samples; int flags; };
+cbuffer Rect : register(b0) { int4 rect; int dy; int2 samples; int flags; }; // flags bits 8+: dx
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -267,7 +267,7 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     else
         c = src[p * samples];
-    dst[p + int2(0, dy)] = (flags & 2) ? saturate(c) : c;
+    dst[p + int2(flags >> 8, dy)] = (flags & 2) ? saturate(c) : c;
 }
 )HLSL";
 
@@ -2994,28 +2994,51 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
         // invalidated, so an older texture can also span this base, and the map's iteration order
         // changes as it rehashes (Scale 2 Intro: screen tiles 1-2 went into a stale texture and the
         // presented rows 256+ froze).
-        uint32_t dy = 0;
+        // Blacklist splits the screen into columns instead: the base then advances by whole 32x32 macro tiles of
+        // the tiled destination (tile 1 of a 1216-pitch G-buffer: +0x14000 = 20 tiles = x 640). Rows of macro
+        // tiles span the 32-aligned pitch, so a row-split base is the same formula with x 0.
+        uint32_t dx = 0, dy = 0;
         auto dstIt = r.resolved.end();
         for (auto it = r.resolved.begin(); it != r.resolved.end(); ++it)
-            if (it->first < base && it->second.rowBytes && it->second.format == sd.Format && it->second.width == ResolveWidth(res) &&
-                (base - it->first) % it->second.rowBytes == 0 && (base - it->first) / it->second.rowBytes < it->second.height)
+        {
+            if (!(it->first < base && it->second.rowBytes && it->second.format == sd.Format && it->second.width == ResolveWidth(res)))
+                continue;
+            const uint32_t off = base - it->first, bpp = it->second.rowBytes / it->second.width;
+            const uint32_t tileBytes = 32 * 32 * bpp, tilesPerRow = (it->second.width + 31) / 32;
+            uint32_t ox = 0, oy = 0;
+            bool hit = false;
+            if (off % it->second.rowBytes == 0)
+            {
+                oy = off / it->second.rowBytes;
+                hit = oy < it->second.height;
+            }
+            else if (bpp && off % tileBytes == 0)
+            {
+                const uint32_t tile = off / tileBytes;
+                ox = (tile % tilesPerRow) * 32;
+                oy = (tile / tilesPerRow) * 32;
+                hit = ox < it->second.width && oy < it->second.height;
+            }
+            if (hit)
             {
                 if (dstIt == r.resolved.end() || it->second.lastCopy > dstIt->second.lastCopy)
                 {
                     dstIt = it;
-                    dy = (base - it->first) / it->second.rowBytes;
+                    dx = ox;
+                    dy = oy;
                 }
             }
-            else if (it->first < base && base < it->first + it->second.rowBytes * it->second.height &&
+            else if (base < it->first + it->second.rowBytes * it->second.height &&
                 TraceResolveOnce((5ull << 60) | (uint64_t(base) << 20) | ((it->first >> 12) & 0xFFFFF)))
                 RuntimeLog("[resolve] dest %08X fmt %u w %u inside resolve %08X fmt %u w %u rowBytes %u (+%u B) rejected: new texture\n", base,
                     (res.destInfo >> 7) & 0x3F, ResolveWidth(res), it->first, it->second.destFormat, it->second.width, it->second.rowBytes, base - it->first);
+        }
         // A texture made at another scale (TargetScale of a different source) is not reused: this base
         // gets its own texture at the source's scale.
         if (dstIt != r.resolved.end() && dstIt->second.scale != srcScale)
         {
             dstIt = r.resolved.end();
-            dy = 0;
+            dx = dy = 0;
         }
         if (dstIt == r.resolved.end())
         {
@@ -3055,7 +3078,7 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
         else
         {
             // Source rect: the resolve draw's, else the whole destination from the surface origin.
-            int32_t x0 = 0, y0 = 0, x1 = int32_t(dst.width), y1 = int32_t(dst.height - dy);
+            int32_t x0 = 0, y0 = 0, x1 = int32_t(dst.width - dx), y1 = int32_t(dst.height - dy);
             if (res.hasRect)
             {
                 x0 = std::max(res.rect[0], 0);
@@ -3072,7 +3095,7 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                 // 4-6) is 4+ (0-3 = that sample: sample 0 here).
                 const int32_t s = int32_t(srcScale);
                 x0 *= s, y0 *= s, x1 *= s, y1 *= s;
-                const uint32_t hostDy = dy * srcScale;
+                const uint32_t hostDy = dy * srcScale, hostDx = dx * srcScale;
                 const uint32_t destFormat = (res.destInfo >> 7) & 0x3F;
                 const SurfaceLayout layout = EdramSurfaceLayout(res.surfaceInfo);
                 const bool multisampled = layout.samplesX * layout.samplesY > 1;
@@ -3083,7 +3106,7 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                     m_context->OMSetRenderTargets(0, nullptr, nullptr);
                     r.bound = false; r.srvShadow = false;
                     const int32_t rect[8] = { x0, y0, x1, y1, int32_t(hostDy), int32_t(layout.samplesX), int32_t(layout.samplesY),
-                        (((res.copyControl >> 4) & 7) >= 4 ? 1 : 0) | (saturate ? 2 : 0) };
+                        (((res.copyControl >> 4) & 7) >= 4 ? 1 : 0) | (saturate ? 2 : 0) | int32_t(hostDx << 8) };
                     m_context->UpdateSubresource(r.saturateRect.Get(), 0, nullptr, rect, 0, 0);
                     ID3D11ShaderResourceView* srv = source->srv.Get();
                     ID3D11UnorderedAccessView* uav = dst.uav.Get();
@@ -3100,7 +3123,7 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                 else
                 {
                     D3D11_BOX box{ UINT(x0), UINT(y0), 0, UINT(x1), UINT(y1), 1 };
-                    m_context->CopySubresourceRegion(dst.texture.Get(), 0, UINT(x0), UINT(y0) + hostDy, 0, source->texture.Get(), 0, &box);
+                    m_context->CopySubresourceRegion(dst.texture.Get(), 0, UINT(x0) + hostDx, UINT(y0) + hostDy, 0, source->texture.Get(), 0, &box);
                 }
                 m_lastResolved++;
                 dst.version++;
