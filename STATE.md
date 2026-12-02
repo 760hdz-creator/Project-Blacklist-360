@@ -17,7 +17,13 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 - boot18 (~10:05 PM): A at 9200/9800/10400 starts the campaign; prologue cinematics play (out/shots18/grid.png,
   frames 10500-16000), mission 01 Animations.bundle files stream, no crash in 480 s. Lock hook skips table
   slots that are not heap pointers (first boot18 crashed on one: guest fault 0x10).
-- Next: get into the first mission; check [xma] / audio actually decodes (SCDA_TRACE_XMA=1).
+- boot19 (~10:25 PM): cinematics through frame ~25000, then GAMEPLAY: checkpoint save written (sc6_save.sav),
+  XMA decodes via ffmpeg (a few "broken frame: channel len > samples_per_frame"), ~30 fps, 232 draws +
+  42 resolves/frame. World does NOT render: sky dome OK in the top band, lower screen black + white stripe
+  quadrant, no HUD (out/shots19/w32000.png). Predicated tiling code exists (command_processor.cpp bins,
+  draw.cpp window offset); find which draw/resolve breaks. boot20 = SCDA_DUMP_DRAWS=draws,8 + TRACE_RESOLVE
+  on frame 27000 (out/shots20).
+- Old next: check [xma] / audio actually decodes (SCDA_TRACE_XMA=1).
 
 ## OLD (2026-12-01 ~8:50 PM): opening cinematic plays, then black "Loading data" forever
 - Fixed since 7:45 PM: XamFree was a no-op -> 1 GB virtual heap dry after ~7 min (03ff90c). Now 0 OOM.
