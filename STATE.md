@@ -28,6 +28,10 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 - boot41 (~9:20 AM, out/shots41/fgrid.png): playable prologue: HUD prompts (A CLIMB, PRESS LB TO CROUCH), Vic,
   rocks, foliage, Sam moves with LY; 23-30 fps; no crash to frame 34000. boot42 = SCDA_PIXEL_WATCH=30500,600,310
   on the pale band.
+- BAND (boot42 SCDA_PIXEL_WATCH=30500,600,310): composite draw 709 (vs 2597b3054581d948 ps cac5c8b209eaa212)
+  leaves the pixel ~0.002; then draw 804 vs 9c447dedd0e533e8 ps 3c816d6d82747499 (3D mesh, cull on, rt
+  130004B0/00230000, column-tile viewport 640x720) writes teal 0.033 0.061 0.055 = the band. Likely the creek
+  water surface (forward pass). Next: its HLSL (out/hlsl43) and textures (reflection / refraction / depth).
 - Open, in order: (1) flat pale band across the middle (water plane / reflection?); (2) sky too bright
   vs reference (dark stormy dusk; check exp bias: fresh "colour exp bias" + tfetch exp_adjust commits);
   (3) SPEED: render 26-28 ms/frame and slow game (frame 26000 at 602 s, 28000 at 982 s): synchronous memexport
