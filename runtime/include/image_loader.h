@@ -5,7 +5,7 @@
 #include <string>
 
 constexpr uint32_t kImageBase = 0x82000000;
-constexpr uint32_t kImageSize = 0x18C0000; // Conviction default.xex (generated/ppc_config.h PPC_IMAGE_SIZE)
+constexpr uint32_t kImageSize = 0x2160000; // Blacklist default.xex TU3 (generated/ppc_config.h PPC_IMAGE_SIZE)
 
 enum class ImageLoadResult { Ok, NotFound, WrongSize, WrongHash };
 

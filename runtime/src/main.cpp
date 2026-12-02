@@ -274,6 +274,21 @@ static DWORD WINAPI TitleThread(void*)
         RuntimeLog("[loader] WARNING: default.xexhdr missing next to the image\n");
     InitDataImports();
 
+    if (g_xexHeader)
+    {
+        // XEX_HEADER_TLS_INFO: slot count, raw data address, data size, raw data size.
+        PPCContext q{};
+        q.r3.u64 = g_xexHeader;
+        q.r4.u64 = 0x00020104;
+        __imp__RtlImageXexHeaderField(q, g_base);
+        if (uint32_t ti = q.r3.u32)
+        {
+            ThreadTlsTemplate(GuestLoad32(ti + 4), GuestLoad32(ti + 12), GuestLoad32(ti + 8));
+            RuntimeLog("[loader] TLS: %u slots, template 0x%08X data 0x%X raw 0x%X\n", GuestLoad32(ti),
+                GuestLoad32(ti + 4), GuestLoad32(ti + 8), GuestLoad32(ti + 12));
+        }
+    }
+
     auto* ctx = new PPCContext{};
     // Main thread stack: XEX_HEADER_DEFAULT_STACK_SIZE (0x20200), 2 MB for this title.
     uint32_t mainStack = 0x200000;
@@ -324,10 +339,10 @@ int main(int argc, char** argv)
     std::string defaultImage = std::string(exeDir) + "\\game\\default.img";
     const char* imagePath = argc > 1 ? argv[1] : defaultImage.c_str();
     g_gameDir = std::string(imagePath).substr(0, std::string(imagePath).find_last_of("\\/"));
-    // Saves: %LOCALAPPDATA%\TCSCCRecomp\content (falls back to <exe dir>\content).
+    // Saves: %LOCALAPPDATA%\BlacklistRecomp\content (falls back to <exe dir>\content).
     const char* localAppData = getenv("LOCALAPPDATA");
-    g_contentDir = (localAppData ? std::string(localAppData) + "\\TCSCCRecomp" : std::string(exeDir)) + "\\content";
-    g_profileDir = (localAppData ? std::string(localAppData) + "\\TCSCCRecomp" : std::string(exeDir)) + "\\profile";
+    g_contentDir = (localAppData ? std::string(localAppData) + "\\BlacklistRecomp" : std::string(exeDir)) + "\\content";
+    g_profileDir = (localAppData ? std::string(localAppData) + "\\BlacklistRecomp" : std::string(exeDir)) + "\\profile";
     g_log = fopen((std::string(exeDir) + "\\scda.log").c_str(), "w");
     AddVectoredExceptionHandler(1, CrashHandler);
 

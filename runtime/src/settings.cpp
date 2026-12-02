@@ -289,7 +289,7 @@ std::filesystem::path SettingsPath()
     PWSTR local = nullptr;
     std::filesystem::path p;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)))
-        p = std::filesystem::path(local) / "TCSCCRecomp" / "settings.ini";
+        p = std::filesystem::path(local) / "BlacklistRecomp" / "settings.ini";
     CoTaskMemFree(local);
     return p;
 }

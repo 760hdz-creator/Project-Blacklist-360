@@ -52,7 +52,7 @@ const char* ImageLoadResultName(ImageLoadResult r)
     {
     case ImageLoadResult::Ok: return "ok";
     case ImageLoadResult::NotFound: return "file not found";
-    case ImageLoadResult::WrongSize: return "wrong size (expected 0x18C0000 bytes)";
+    case ImageLoadResult::WrongSize: return "wrong size (expected 0x2160000 bytes)";
     case ImageLoadResult::WrongHash: return "not the supported TU3 image";
     }
     return "unknown";

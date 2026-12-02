@@ -171,7 +171,7 @@ static uint32_t SettingRoom(uint32_t id) { return (SettingMax(id) + 3) & ~3u; }
 
 // Written settings persist as g_profileDir\<id 8-hex>.bin: the 16-byte guest X_USER_DATA (u8 type
 // @0, value @8), then a string's or blob's bytes. One local profile, so no per-user folders.
-std::string g_profileDir; // set by main: %LOCALAPPDATA%\TCSCCRecomp\profile
+std::string g_profileDir; // set by main: %LOCALAPPDATA%\BlacklistRecomp\profile
 static std::mutex g_profileMutex;
 
 static std::string SettingPath(uint32_t id)

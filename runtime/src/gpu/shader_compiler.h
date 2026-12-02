@@ -25,7 +25,7 @@ std::bitset<96> ShaderVertexFetchSlots(const ShaderBlob& blob);
 // Texture fetch constant slots (bit n = slot n) the shader samples (translated once per blob, cached).
 uint32_t ShaderTextureFetchSlots(const ShaderBlob& blob);
 
-// %LOCALAPPDATA%\TCSCCRecomp\shadercache (falls back to .\shadercache).
+// %LOCALAPPDATA%\BlacklistRecomp\shadercache (falls back to .\shadercache).
 std::filesystem::path DefaultShaderCacheDir();
 
 // Translate+compile attempts so far (disk hits not counted).

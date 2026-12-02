@@ -244,7 +244,7 @@ uint32_t ShaderTextureFetchSlots(const ShaderBlob& blob)
 std::filesystem::path DefaultShaderCacheDir()
 {
     if (const char* base = getenv("LOCALAPPDATA"))
-        return std::filesystem::path(base) / "TCSCCRecomp" / "shadercache";
+        return std::filesystem::path(base) / "BlacklistRecomp" / "shadercache";
     return "shadercache";
 }
 

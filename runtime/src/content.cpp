@@ -18,7 +18,7 @@ void BroadcastNotification(uint32_t id, uint32_t param);
 void FsMountRoot(const std::string& name, const std::string& hostDir);
 bool FsUnmountRoot(const std::string& name);
 
-std::string g_contentDir; // set by main: %LOCALAPPDATA%\TCSCCRecomp\content
+std::string g_contentDir; // set by main: %LOCALAPPDATA%\BlacklistRecomp\content
 
 constexpr uint32_t kErrorSuccess = 0, kErrorPathNotFound = 3, kErrorInvalidParameter = 87,
     kErrorInvalidName = 123, kErrorAlreadyExists = 183, kErrorIoPending = 997, kErrorDeviceNotConnected = 1167;

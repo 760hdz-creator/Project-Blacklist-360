@@ -1,4 +1,4 @@
-// User settings (%LOCALAPPDATA%\TCSCCRecomp\settings.ini).
+// User settings (%LOCALAPPDATA%\BlacklistRecomp\settings.ini).
 #pragma once
 #include <cstdint>
 #include <filesystem>

@@ -30,7 +30,7 @@ std::wstring Widen(const std::string& s) { return std::wstring(s.begin(), s.end(
 // GET https://api.github.com<path>; false with `error` set when no HTTP answer came back.
 bool HttpGet(const std::string& path, DWORD& statusCode, std::string& body, std::string& error)
 {
-    const std::wstring agent = Widen(std::string("TCSCCRecomp/") + SCDA_VERSION); // GitHub refuses requests without one
+    const std::wstring agent = Widen(std::string("BlacklistRecomp/") + SCDA_VERSION); // GitHub refuses requests without one
     HINTERNET session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     HINTERNET connect = session ? WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0) : nullptr;
     HINTERNET request = connect ? WinHttpOpenRequest(connect, L"GET", Widen(path).c_str(), nullptr, WINHTTP_NO_REFERER,

@@ -330,7 +330,7 @@ void Toast()
                                    ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
     if (ImGui::Begin("##update toast", nullptr, flags))
     {
-        ImGui::Text("TCSCC Recomp %s", updater::CurrentVersion());
+        ImGui::Text("Blacklist Recomp %s", updater::CurrentVersion());
         switch (st.state)
         {
         case S::UpToDate: ImGui::TextUnformatted("You are on the latest release."); break;

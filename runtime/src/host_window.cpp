@@ -116,7 +116,7 @@ static void WindowThread(DisplaySettings s)
     wc.hInstance = inst;
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)) /* IDC_ARROW */;
     wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
-    wc.lpszClassName = L"TCSCCRecompWindow";
+    wc.lpszClassName = L"BlacklistRecompWindow";
     RegisterClassExW(&wc);
 
     DWORD style = s.mode == DisplaySettings::Windowed ? WS_OVERLAPPEDWINDOW : WS_POPUP;
@@ -135,7 +135,7 @@ static void WindowThread(DisplaySettings s)
     }
     else
         AdjustWindowRect(&r, style, FALSE);
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Splinter Cell: Double Agent Recomp", style, x, y,
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Splinter Cell: Blacklist Recomp", style, x, y,
         r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     ShowWindow(hwnd, SW_SHOW);
     // Scripted runs (SCDA_AUTOPRESS) never take the mouse: an unattended window must not trap the cursor.

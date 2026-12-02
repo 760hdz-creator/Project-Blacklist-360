@@ -3,7 +3,7 @@
 
 uint32_t g_xexHeader;
 
-constexpr uint32_t kImageBase = 0x82000000, kImageSize = 0x18C0000, kEntryPoint = 0x82F5B700; // Conviction default.xex: BLACKLIST 360 TODO set from the Blacklist XEX header (tools/xex_dump)
+constexpr uint32_t kImageBase = 0x82000000, kImageSize = 0x2160000, kEntryPoint = 0x834DE088; // Blacklist default.xex TU3 (tools/xex_dump)
 
 void SetupExecutableModule(uint32_t var, uint32_t header)
 {
