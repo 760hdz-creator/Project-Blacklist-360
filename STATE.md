@@ -5,7 +5,18 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## RESUME HERE (2026-12-02 ~12:00 PM): prologue renders correctly and plays at ~24-30 fps
+## RESUME HERE (2026-12-02 ~4:30 PM): Skip Introduction reaches the PALADIN HUB (playable, SMI prompt)
+- Fix (a21588c): MM_STATISTICS TitleTotalVirtualMemoryBytes = reserved + free physical (was Xenia's 0x2FFE0000);
+  the Gear pool sized itself from total - reserved. Plus page-aligned NtAllocateVirtualMemory (f7295f9).
+  boot57 (out/shots57/fgrid.png): videos, Paladin cutscene (frame 38000), Sam at the SMI "USE SMI" (41000), no
+  crash in ~17 min. Guest title still ~1150 MB (Gear 911 MB live) but the 1 GB virtual heap no longer overflows.
+- Repos created 2026-12-02: origin GitLab, forge, github (all Project-Blacklist-360, main:main). README kept
+  current with progress (user asked: update it with every milestone). Homepage card live.
+- Next: (1) start a mission from the SMI (autopress route) and check loading; (2) right-edge light strip
+  (1200-wide image in a 1216 texture at present); (3) perf (~71 partial frames/frame); (4) audio by ear
+  (SCDA_DUMP_AUDIO); (5) Gear still 900 MB: check MM stats over time if a later load runs out.
+
+## OLD (2026-12-02 ~12:00 PM): prologue renders correctly and plays at ~24-30 fps
 - boot48 (out/shots48/fgrid.png): culvert/tunnel with red light, fire-lit Vic, flag, palms, rocks, HUD prompts;
   band GONE. Last fix: translator v29 PS depth export (oDepth was a local: depth restore wrote quad z 0).
 - Fix chain today: MmMapIoSpace -> XMA hooks -> column tiles -> fresh l3d visibility port (PS memexport + Hi-Z
