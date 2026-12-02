@@ -156,6 +156,25 @@ SCDA_IMPORT(XMsgInProcessCall)
     if (getStatus && ctx.r5.u32)
         if (uint32_t state = GuestLoad32(ctx.r5.u32 + 4))
             GuestStore32(state, kXmpStateIdle);
+    // XLiveBase (app 0xFC), as Xenia's xlivebase_app: 0x58004 = logon id (buffer gets 1), 0x58023 fails (no
+    // Live service). Blacklist polls 0x58004/0x58023 in a loop on the Paladin loading screen; answering both with
+    // a bare success (buffer untouched) kept it there.
+    constexpr uint32_t kAppXLiveBase = 0xFC;
+    if (ctx.r3.u32 == kAppXLiveBase)
+    {
+        if (ctx.r4.u32 == 0x00058004)
+        {
+            if (ctx.r5.u32)
+                GuestStore32(ctx.r5.u32, 1);
+            ctx.r3.u64 = kErrorSuccess;
+            return;
+        }
+        if (ctx.r4.u32 == 0x00058023)
+        {
+            ctx.r3.u64 = 0x80004005; // E_FAIL
+            return;
+        }
+    }
     ctx.r3.u64 = kErrorSuccess;
 }
 
