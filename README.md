@@ -40,7 +40,12 @@ What works today:
 - "Skip Introduction" reaches the Paladin (the team's plane): the videos after the prologue, a story scene,
   then Sam at the mission table (the SMI). Using the SMI works: the screen calibration, the world map, the
   tutorial pop-up and the first mission's overview ("Safehouse", Benghazi) with its Start Briefing button.
-  This needs a memory workaround for now (see below); the last two test runs got through with it.
+- **The first real mission starts.** Start Briefing plays the in-engine briefing, then the gear screen, and
+  "Exit and launch mission" loads Safehouse: Sam is in the Benghazi market at night with the objective "Reach
+  CIA safehouse". It runs at about **19 frames per second** there. A 37-minute test run from boot to here
+  (prologue, Paladin, briefing, mission) finished with no crash.
+- From the Paladin on, this needs a memory workaround for now (see below); the last four test runs got
+  through with it.
 - Both discs are merged into one game folder, so no disc swap is ever needed.
 
 What doesn't work yet:
@@ -49,7 +54,7 @@ What doesn't work yet:
   where a console has 512 MB in total). It keeps what the prologue used. For now the PC side simply gives it
   more room; without that, loading the Paladin ran out of memory in 2 of 3 runs. The real cause is being
   worked on.
-- Starting the first mission from the SMI is being tested now.
+- Playing through the first mission has not been tested yet (Sam has only been watched standing at its start).
 - A thin light strip shows at the right edge of the picture.
 - Speed still needs work (about 70 round trips between the game and the graphics side every frame).
 
@@ -72,6 +77,10 @@ The SMI, with the first mission:
 ![SMI, world map](docs/screens/smi_map.jpg)
 
 ![SMI, first mission overview](docs/screens/smi_mission1.jpg)
+
+The first mission, Safehouse (Benghazi):
+
+![Mission 1, Benghazi market](docs/screens/mission1_benghazi.jpg)
 
 ### Recent progress (2026-12-01 to 12-02)
 
