@@ -18,6 +18,11 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 - WORKAROUND (681dfb3): low heap 0x10000000-0x40000000 for 4 KB pages (Xenia layout) + main-heap-full fallback
   into it (~1.75 GB). Clearly not the fix. boot62 = skip + hub + A at the SMI with it.
 - Also in 681dfb3: present only the swap's size_2d rect (fresh 552c8f4) for the right-edge strip (unverified).
+- PROGRESS ROUTE (autopress, all A unless noted): 850,9200,9800,10400,11500,12500,14000,16500,19500 (boot to the
+  prologue); 29000:START,29300,29800 (Skip Introduction -> Paladin, Sam at the SMI ~41000); 41500 (use SMI ->
+  Charlie scene -> calibration), 42500,43100,43700,44300 (calibration, map, tutorial pop-up, mission overview
+  "Safehouse" Benghazi), 45000..49500 (Start Briefing -> in-engine briefing -> Loadout A), 50500:B (Customize
+  Gear, "B EXIT AND LAUNCH MISSION"), 51100:B (launch). boot63-65 OK with the heap fallback. boot66 = launch.
 - A/B metric for memory work: Gear live MB at ~400 s, two runs per condition (pass/fail is too noisy).
 
 ## OLD (2026-12-02 ~4:30 PM): Skip Introduction reaches the PALADIN HUB (playable, SMI prompt)
