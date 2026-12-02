@@ -2,7 +2,7 @@
 #include "stfs.h"
 #include <fstream>
 
-constexpr uint32_t kTitleId = 0x555307D7;    // Splinter Cell: Double Agent
+constexpr uint32_t kTitleId = 0x555308B6;    // Splinter Cell: Blacklist
 constexpr uint32_t kContentType = 0xB0000;   // title update
 
 int wmain(int argc, wchar_t** argv)
@@ -22,7 +22,7 @@ int wmain(int argc, wchar_t** argv)
     printf("title=0x%08X media=0x%08X content_type=0x%X\n", p.TitleId(), p.MediaId(), p.ContentType());
     if (p.TitleId() != kTitleId || p.ContentType() != kContentType)
     {
-        printf("ERROR: title 0x%08X content type 0x%X, expected 555307D7 title update (0x%X)\n", p.TitleId(), p.ContentType(), kContentType);
+        printf("ERROR: title 0x%08X content type 0x%X, expected 555308B6 title update (0x%X)\n", p.TitleId(), p.ContentType(), kContentType);
         return 1;
     }
 

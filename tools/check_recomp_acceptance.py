@@ -5,7 +5,7 @@ usage: python -I tools/check_recomp_acceptance.py <recomp.log> [generated dir]
 cut_functions: a body whose last statement is a conditional return (analysis stopped at
 bdzlr/bdnzlr, dropping the rest of the function).
 table_calls: a lwzx/lbzx/lhzx-from-table + bctr left as an indirect call (jump table missing from
-config/pz_switches_manual.toml).
+config/bl_switches_manual.toml).
 """
 import re
 import sys

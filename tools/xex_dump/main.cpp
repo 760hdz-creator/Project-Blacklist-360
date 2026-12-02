@@ -25,8 +25,8 @@ static const Pattern kPatterns[] = {
     { "savevmx_64_address",   { 0x39, 0x60, 0xFC, 0x00, 0x10, 0x0B, 0x61, 0xCB }, 8 },
 };
 
-constexpr uint32_t kExpectedBaseVersion = 0x00000003;    // 0.0.0.3 (disc)
-constexpr uint32_t kExpectedPatchedVersion = 0x00000303; // 0.0.3.3 (TU3)
+constexpr uint32_t kExpectedBaseVersion = 0x00000005;    // 0.0.0.5 (Blacklist disc 1, media 054F5A57)
+constexpr uint32_t kExpectedPatchedVersion = 0x00000305; // 0.0.3.5 (Blacklist TU3, assumed: check on first run)
 
 // Writes to <path>.tmp, checks the flush, then replaces <path>: no partial or stale output on failure.
 static bool WriteFileAtomic(const char* path, const uint8_t* data, size_t size)

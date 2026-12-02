@@ -2,7 +2,7 @@
 the function XenonRecomp assigned them to.
 
 Reads the switch "// ERROR: 0x<label>" comments in generated/ppc_recomp.*.cpp,
-then rewrites the `functions = [...]` block in config/pz_config.toml.
+then rewrites the `functions = [...]` block in config/bl_config.toml.
 Existing entries are kept. Run after tools/recomp.sh; repeat until clean.
 
 usage: python tools/fix_switch_bounds.py
@@ -11,8 +11,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CFG = ROOT / "config" / "pz_config.toml"
-IMG = ROOT / "assets" / "default.img"  # tools/xex_dump output
+CFG = ROOT / "config" / "bl_config.toml"
+IMG = ROOT / "assets" / "game1" / "default.img"  # tools/xex_dump output
 BASE = 0x82000000
 BLR = bytes.fromhex("4E800020")
 BEGIN, END = "# BEGIN functions (tools/fix_switch_bounds.py)", "# END functions"

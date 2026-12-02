@@ -1,7 +1,7 @@
 """Declare functions for branch targets XenonRecomp could not resolve ("// ERROR <addr>" in
 generated code: a call or tail branch into an address that is not a known function start).
 Each target becomes a function ending at the next known function start. Rewrites the
-`# BEGIN missing functions` block of config/pz_config.toml; existing entries are kept.
+`# BEGIN missing functions` block of config/bl_config.toml; existing entries are kept.
 Run after tools/recomp.sh; repeat until check_recomp_acceptance.py reports error_sites=0.
 
 usage: python -I tools/fix_missing_functions.py
@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CFG = ROOT / "config" / "pz_config.toml"
+CFG = ROOT / "config" / "bl_config.toml"
 BEGIN, END = "# BEGIN missing functions (tools/fix_missing_functions.py)", "# END missing functions"
 
 
