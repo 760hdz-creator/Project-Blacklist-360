@@ -168,7 +168,19 @@ SCDA_IMPORT(XamAlloc)
     ctx.r3.u64 = addr ? 0 : 0x8007000E; // E_OUTOFMEMORY
 }
 
-SCDA_IMPORT(XamFree) { ctx.r3.u64 = 0; }
+// XamFree(Ptr): give a XamAlloc block back. It used to do nothing, and Blacklist XamAllocs/frees 0x2E6C-byte
+// blocks all the time: the 1 GB virtual heap ran out after ~7 minutes (fragments of <= 9 KB left).
+SCDA_IMPORT(XamFree)
+{
+    uint32_t p = ctx.r3.u32;
+    if (p && GuestAllocations().BaseOf(p) == p)
+    {
+        uint32_t size = GuestAllocations().SizeOf(p);
+        GuestAllocations().Remove(p);
+        GuestFreeVirtual(p, size);
+    }
+    ctx.r3.u64 = 0;
+}
 
 // ---- TLS ----
 // shortcut: single global slot table until guest threads exist.

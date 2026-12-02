@@ -94,6 +94,13 @@ SCDA_IMPORT(MmAllocatePhysicalMemoryEx)
 {
     uint32_t size = ctx.r4.u32, align = ctx.r8.u32 ? ctx.r8.u32 : 0x1000;
     ctx.r3.u64 = GuestAllocPhysical(size, align);
+    if (!ctx.r3.u32)
+    {
+        static int n = 0;
+        if (n++ < 20)
+            RuntimeLog("[mem] MmAllocatePhysicalMemoryEx(size 0x%X, protect 0x%X, align 0x%X) failed, lr 0x%08X\n",
+                size, ctx.r7.u32, align, uint32_t(ctx.lr));
+    }
 }
 
 // MmFreePhysicalMemory(Type, BaseAddress): only an allocation's own base frees it.

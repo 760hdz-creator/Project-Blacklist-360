@@ -65,12 +65,27 @@ public:
         m_free[uint32_t(start)] = end - start;
     }
 
+    // Free bytes in total and the largest free block (out-of-memory diagnostics).
+    void FreeStats(uint64_t& total, uint64_t& largest) const
+    {
+        std::lock_guard lock(m_mutex);
+        total = largest = 0;
+        for (auto& [b, n] : m_free)
+        {
+            total += n;
+            if (n > largest)
+                largest = n;
+        }
+    }
+
     // End of the highest range handed out since Reset.
     uint32_t Top() const
     {
         std::lock_guard lock(m_mutex);
         return uint32_t(m_top);
     }
+
+    uint32_t Lo() const { return m_lo; }
 
 private:
     mutable std::mutex m_mutex;

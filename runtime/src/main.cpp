@@ -61,7 +61,12 @@ static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align)
     uint32_t addr = heap.Alloc(size ? size : 16, align);
     if (!addr)
     {
-        RuntimeLog("[mem] out of guest memory (size 0x%X)\n", size);
+        uint64_t total = 0, largest = 0;
+        heap.FreeStats(total, largest);
+        static int n = 0;
+        if (n++ < 20 || (n & 1023) == 0)
+            RuntimeLog("[mem] out of guest memory (size 0x%X) in heap 0x%08X: %llu KB free, largest block %llu KB (#%d)\n",
+                size, heap.Lo(), (unsigned long long)(total >> 10), (unsigned long long)(largest >> 10), n);
         return 0;
     }
     memset(g_base + addr, 0, size);
