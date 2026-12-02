@@ -5,11 +5,21 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## Waiting on the user
-Game dumps (user dumps them later on 2026-12-01). Drop them here, nothing in assets/ is ever committed:
-- assets/disc1/  extracted disc 1 (ISO or files)
-- assets/disc2/  extracted disc 2 (ISO or files)
-- assets/tu/     title update, if any
+## STATUS (2026-12-01 ~7:45 PM): boots into the opening cinematic
+Dumps in: disc 1 (media 054F5A57) + disc 2 (media 5E86F600, "Campaign Part 2 & HD Texture Pack") + TU3 zip.
+Both discs + TU3 (tools/xex_dump --patch assets/tu/tu3/disc00N/default.xexp) give the SAME code image
+(sha256 6223...fd64, 0.0.3.5, base 0x82000000 size 0x2160000 entry 0x834DE088): one lift. assets/game = both
+discs merged (tools/disc_merge.py; clashes: _dvd/_hdd.layout, default.xex, UPlaybrowser.xex keep disc 1) +
+default.img/.xexhdr from assets/game1. Lift: sh tools/recomp.sh (config/bl_config.toml), 131,208 functions,
+476 jump tables (tools/find_jump_tables.py), acceptance clean; XenonRecomp patch tools/patches/xenonrecomp_bl.patch.
+Build: scratch/build_bl.bat (runtime/build, BL_TRACY=ON). Run: LOCALAPPDATA=scratch/la, SCDA_WATCHDOG=60,
+run_secondary.py ... runtime/build/blacklist.exe assets/game/default.img; frames SCDA_DUMP_FRAME=<n,...>
+SCDA_DUMP_BACKBUFFER=1 (bmp in cwd); input SCDA_AUTOPRESS="850:A,..." (A clears the Xbox LIVE notice).
+Fixes so far: XEX static TLS template (not the inherited -1 seed), host fibers for guest SwitchToFiber
+(runtime/src/fibers.cpp, sub_834ED760), MmCreateKernelStack, RtlCompareStringN, XLiveBase 0x58004/0x58023,
+1 pointer-only function (config/bl_pointer_functions.txt; the scan alone is too loose), 34 missing functions.
+Names: tools/name_transfer.py -> out/ps3_names.json, 9,076 functions named from the PS3 build.
+Seen in frame dumps: copyright, ESRB, Ubisoft video, Paladin loading screen, opening cinematic.
 
 ## Done before dumps (2026-12-01 evening)
 - Copied from G:\Project Zero @09fda70 (read only): runtime/ (tracked files), tools/, config/pz_*.toml
