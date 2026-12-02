@@ -5,7 +5,19 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## RESUME HERE (2026-12-02 ~4:30 AM): world missing = l3d GPU visibility not reaching the CPU
+## RESUME HERE (2026-12-02 ~5:50 AM): WORLD RENDERS (boot36, out/shots36/grid.png)
+- cb3c402 (fresh port: PS memexport + Hi-Z pyramid + point size + param-gen) fixed it: prologue creek scene
+  (palms, bank, fire, sparks, Sam's legs), draws/frame 230 -> 1400. Visibility PS dac9a31abf0a7dc1 /
+  f588ac8fc23e8d59 write ~600-900 bytes per pass to phys 0x031D4000/0x031DC000/0x031E4000.
+- Open, in order: (1) bright horizontal band across the middle (water plane / reflection?); (2) sky too bright
+  vs reference (dark stormy dusk; check exp bias: fresh "colour exp bias" + tfetch exp_adjust commits);
+  (3) SPEED: render 26-28 ms/frame and slow game (frame 26000 at 602 s, 28000 at 982 s): synchronous memexport
+  Map per draw (3+/frame) -> port fresh 8dad415 / 82fd75d / 9b5f895 (deferred write-back); (4) Skip
+  Introduction crash in ProcessPostAsyncLevelLoading (sub_82800368 -> sub_83307E10 null).
+- Port list from fresh still to review: exp bias (RB_COLOR_INFO / RB_COPY_DEST_INFO / tfetch exp_adjust),
+  tx_coord_denorm (d176044), translator v33-v37 fixes, 621380c light list, 295451e shadow maps.
+
+## OLD (2026-12-02 ~4:30 AM): world missing = l3d GPU visibility not reaching the CPU
 - SAME bug Conviction had, SOLVED in G:\Project Zeroresh (separate newer repo, NOT the outer 09fda70 tree this
   runtime was copied from). fresh STATE: "l3d visibility is GPU PS memexport (PS f374a14f, 1 byte/object, Hi-Z test).
   MemExport -> u7 window -> guest write-back (6b649b9); param-gen = integer pixel; depth-source resolves = R32 depth
