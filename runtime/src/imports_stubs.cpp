@@ -125,7 +125,6 @@ SCDA_IMPORT(NetDll_XHttpCrackUrl) { ImportStub("NetDll_XHttpCrackUrl", ctx); }
 SCDA_IMPORT(XampXAuthStartup) { ImportStub("XampXAuthStartup", ctx); }
 SCDA_IMPORT(XampXAuthGetTitleBuffer) { ImportStub("XampXAuthGetTitleBuffer", ctx); }
 SCDA_IMPORT(XampXAuthShutdown) { ImportStub("XampXAuthShutdown", ctx); }
-SCDA_IMPORT(MmMapIoSpace) { ImportStub("MmMapIoSpace", ctx); }
 SCDA_IMPORT(EtxProducerRegister) { ImportStub("EtxProducerRegister", ctx); }
 SCDA_IMPORT(EtxProducerUnregister) { ImportStub("EtxProducerUnregister", ctx); }
 SCDA_IMPORT(EtxProducerLog) { ImportStub("EtxProducerLog", ctx); }

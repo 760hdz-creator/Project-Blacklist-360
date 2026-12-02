@@ -117,6 +117,11 @@ SCDA_IMPORT(MmFreePhysicalMemory)
 // MmQueryAllocationSize(BaseAddress): size of the allocation holding the address.
 SCDA_IMPORT(MmQueryAllocationSize) { ctx.r3.u64 = GuestAllocations().SizeOf(ctx.r3.u32); }
 SCDA_IMPORT(MmGetPhysicalAddress) { ctx.r3.u64 = ctx.r3.u32 & 0x1FFFFFFF; }
+// MmMapIoSpace(Type, PhysicalAddress, Size, Protect) -> virtual address. Blacklist's XMA layer maps each
+// XMA context (MmGetPhysicalAddress of the context) for an uncached view it reads the decoder state through
+// (voice +92). Physical memory is the 0xA0000000 view here; the stub returned 0, so the audio engine read
+// its context state from low memory.
+SCDA_IMPORT(MmMapIoSpace) { ctx.r3.u64 = 0xA0000000u | (ctx.r4.u32 & 0x1FFFFFFF); }
 SCDA_IMPORT(MmQueryAddressProtect) { ctx.r3.u64 = PAGE_READWRITE; }
 
 // MmQueryStatistics(MM_STATISTICS*): 26 big-endian u32, Length (104) first. The title's

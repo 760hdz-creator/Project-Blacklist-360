@@ -114,3 +114,35 @@ PPC_FUNC(sub_834ED760)
     SwitchToFiber(tgt->host);
     // Back on this fiber: its PPCContext (ctx) still holds its own registers.
 }
+
+extern "C" PPC_FUNC(__imp__sub_834E44A0);
+
+// DeleteFiber(r3 = fiber struct). The guest frees the struct and its stack, and the next CreateFiber can hand
+// out the same address. The host fiber keyed by that address must go too: otherwise the "new" fiber resumes the
+// old one, parked in its old start routine with its old registers (boot: the loader fiber that follows the
+// opening cinematic ran the previous task's loop forever, black "Loading data" screen).
+PPC_FUNC(sub_834E44A0)
+{
+    const uint32_t target = ctx.r3.u32;
+    const bool self = target == CurrentGuestFiber(ctx);
+    if (!self)
+    {
+        GuestFiber* f = nullptr;
+        {
+            std::lock_guard lock(g_mutex);
+            auto it = g_fibers.find(target);
+            if (it != g_fibers.end())
+            {
+                f = it->second;
+                g_fibers.erase(it);
+            }
+        }
+        if (f)
+        {
+            if (f->host && f->host != GetCurrentFiber())
+                DeleteFiber(f->host);
+            delete f;
+        }
+    }
+    __imp__sub_834E44A0(ctx, base);   // self: the guest exits the thread, host fiber goes with it
+}
