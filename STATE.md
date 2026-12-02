@@ -11,6 +11,11 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 - Fix chain today: MmMapIoSpace -> XMA hooks -> column tiles -> fresh l3d visibility port (PS memexport + Hi-Z
   pyramid) -> fresh correctness ports (exp bias etc.) -> CP/IRQ latency (4.9 -> 23.7 fps) -> single-level depth
   fetch = level 0 -> PS depth export.
+- SKIP INTRODUCTION (boot49-52): now gets into the hub load (HUB animation bundles), then OOM of the 1 GB virtual
+  heap -> std::sort on a null 36-byte array (sub_82A3B550/sub_82A37230). Histogram at OOM: 980 MB in 3061 blocks
+  from Gear page provider sub_824CCC40 (lr 824CCC8C, through XAPI VirtualAlloc sub_834E3F00), never freed.
+  Guest title MB timeline: 250 (menus) -> 688 at ~320 s (campaign load, > a real 360's 512 MB!) -> 697 gameplay
+  -> 868 on skip -> OOM. So the campaign-load burst is inflated by our emulation. boot53 = SCDA_TRACE_MEM to 420 s.
 - Next: (1) Skip Introduction crash (ProcessPostAsyncLevelLoading sub_82800368 -> sub_83307E10 null read) to
   reach the Paladin hub / mission 1; (2) play further into the prologue (autopress route) for new blockers;
   (3) perf: ~71 partial frames per frame (GetData round trips), renderer 50% busy; (4) audio check
