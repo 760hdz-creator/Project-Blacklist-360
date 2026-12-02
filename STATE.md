@@ -14,7 +14,9 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   sub_8354F008() = lock-all/sync over the set table 0x82088260 (320). Not yet verified that audio plays.
 - DeleteFiber hook (fibers.cpp): drops the host fiber so a reused guest fiber address starts fresh. The loading
   tick (sub_827D5FC0) creates/deletes its fiber every frame.
-- In flight: boot18 = A presses at 9200/9800/10400 to start the campaign, frames out/shots18.
+- boot18 (~10:05 PM): A at 9200/9800/10400 starts the campaign; prologue cinematics play (out/shots18/grid.png,
+  frames 10500-16000), mission 01 Animations.bundle files stream, no crash in 480 s. Lock hook skips table
+  slots that are not heap pointers (first boot18 crashed on one: guest fault 0x10).
 - Next: get into the first mission; check [xma] / audio actually decodes (SCDA_TRACE_XMA=1).
 
 ## OLD (2026-12-01 ~8:50 PM): opening cinematic plays, then black "Loading data" forever
