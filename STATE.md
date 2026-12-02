@@ -25,6 +25,9 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   Renderer zones added (render frame/draw/resolve/bind state/fence/memexport flush/vertex upload). Still ~71
   partial frames per presented frame (GetData round trips); renderer ~50% busy. Trace: sh scratch/trace_gameplay.sh.
 - (old) Speed was ~4.7 game fps in the prologue (26500->28000 in 318 s), render 27 ms/frame.
+- boot41 (~9:20 AM, out/shots41/fgrid.png): playable prologue: HUD prompts (A CLIMB, PRESS LB TO CROUCH), Vic,
+  rocks, foliage, Sam moves with LY; 23-30 fps; no crash to frame 34000. boot42 = SCDA_PIXEL_WATCH=30500,600,310
+  on the pale band.
 - Open, in order: (1) flat pale band across the middle (water plane / reflection?); (2) sky too bright
   vs reference (dark stormy dusk; check exp bias: fresh "colour exp bias" + tfetch exp_adjust commits);
   (3) SPEED: render 26-28 ms/frame and slow game (frame 26000 at 602 s, 28000 at 982 s): synchronous memexport
