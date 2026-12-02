@@ -3130,8 +3130,13 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                 dst.lastCopy = ++r.resolveSerial;
                 // SCDA_RESOLVE_WRITEBACK=1: small resolves also written to guest memory (experimental: tiling/
                 // endian unverified, readback stalls).
-                static const bool writeback = getenv("SCDA_RESOLVE_WRITEBACK") != nullptr;
-                if (writeback && s == 1 && uint64_t(x1 - x0) * uint64_t(y1 - y0) <= 4096)
+                // =<n>: the texel limit (1 = 4096).
+                static const uint64_t writebackMax = [] {
+                    const char* v = getenv("SCDA_RESOLVE_WRITEBACK");
+                    const long long n = v ? atoll(v) : 0;
+                    return uint64_t(n == 1 ? 4096 : std::max(n, 0ll));
+                }();
+                if (writebackMax && s == 1 && uint64_t(x1 - x0) * uint64_t(y1 - y0) <= writebackMax)
                     WriteBackResolve(m_device, m_context, dst.texture.Get(), dstIt->first, res, x0, y0, x1, y1, hostDy);
                 static const bool traceStale = getenv("SCDA_TRACE_STALE") != nullptr;
                 if (traceStale)

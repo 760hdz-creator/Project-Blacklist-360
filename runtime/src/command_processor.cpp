@@ -390,7 +390,19 @@ static bool ExecutePacket(uint32_t h, const Pm4Payload& p, int depth, CpStats& s
     g_traceOp = (h >> 8) & 0x7F;
     // Predicated tiling: header bit 0 = run only for the selected bins (Xenia).
     if ((h & 1) && !(g_binSelect & g_binMask))
-        return true;
+    {
+        // SCDA_NO_BIN_SKIP=1: run bin-predicated packets anyway (A/B for draws lost to bin masks).
+        // SCDA_TRACE_BINS=1: log the first 64 skipped packets (opcode, mask, select).
+        static const bool noSkip = getenv("SCDA_NO_BIN_SKIP") != nullptr;
+        static const bool traceBins = getenv("SCDA_TRACE_BINS") != nullptr;
+        static std::atomic<uint32_t> skipped{ 0 };
+        const uint32_t n = ++skipped;
+        if (traceBins && (n <= 64 || !(n & 0xFFFF)))
+            RuntimeLog("[bins] skip #%u op 0x%02X mask %016llX select %016llX\n", n, Pm4Opcode(h),
+                (unsigned long long)g_binMask, (unsigned long long)g_binSelect);
+        if (!noSkip)
+            return true;
+    }
     switch (Pm4Opcode(h))
     {
     case kOpEventWriteZpd:

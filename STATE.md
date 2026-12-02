@@ -34,6 +34,17 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   555308B6/00000002/EE6A... (3 GB STFS, disc 2 DLC: Campaign Part 2 / HD textures) but content.cpp is
   folder-based and "enumerate device 0 type 2 -> 0 items". boot25: START, A (skip intro), A, look/move (shots25).
   Autopress syntax: "frame:BUTTON[:frames]" or "frame:RY=-0.8:60".
+- ~1:50 AM, world-missing hunt (user asked: use a tracer; reference = rainy dusk creek/bridge + Humvee, HUD):
+  * frames <= 25000 (31 draws, 1 resolve) were BINK video (01_Intro.bik); first 3D frame ~28000.
+  * SCDA_TRACE_FRAME=30000 (boot26): world geometry only in depth-only passes (vs f735aac7e62bb3e3, null ps
+    22099ef3efdf9f90, rt 0x130004B0) + 512x256->1x1 downsample/resolve chain; G-buffer pass = MRT clears + 1
+    fullscreen draw per column tile. Sam/Vic missing too.
+  * Ruled out: bin predication (SCDA_TRACE_BINS: 0 skips; SCDA_NO_BIN_SKIP added), occlusion queries (game issues
+    none), streaming (SCDA_TRACE_FS: every S_AFB file read fully), unrecognized instructions (0), CP opcodes.
+  * Hypothesis: "VisibilityPass_DepthProps" (832B6DB0) = GPU Hi-Z pyramid read back by the CPU from guest memory;
+    our resolves never write guest RAM -> all objects culled. boot30: SCDA_RESOLVE_WRITEBACK=200000 (limit now
+    numeric; 1 = 4096 texels).
+  * Separate bug: Skip Introduction -> crash in ProcessPostAsyncLevelLoading (sub_82800368 -> sub_83307E10 null).
 - Old next: check [xma] / audio actually decodes (SCDA_TRACE_XMA=1).
 
 ## OLD (2026-12-01 ~8:50 PM): opening cinematic plays, then black "Loading data" forever
