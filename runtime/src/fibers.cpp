@@ -12,6 +12,7 @@
 // f14-f31 +424 (8 each). Vector registers are not loaded: a fresh fiber has no live vector state.
 #include <windows.h>
 #include <cstdio>
+#include <atomic>
 #include <mutex>
 #include <unordered_map>
 #include <runtime.h>
@@ -98,6 +99,13 @@ PPC_FUNC(sub_834ED760)
                     s.r1.u32, current);
         }
         tgt = t;
+    }
+    {
+        static std::atomic<uint64_t> switches{ 0 };
+        const uint64_t k = ++switches;
+        if (k <= 40 || (k % 10000) == 0)
+            RuntimeLog("[fiber] switch #%llu 0x%08X -> 0x%08X lr 0x%08X\n", (unsigned long long)k, current, target,
+                uint32_t(ctx.lr));
     }
     if (kthread)
         PPC_STORE_U32(kthread + 356, target);   // as the guest does before switching

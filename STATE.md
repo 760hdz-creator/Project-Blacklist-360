@@ -17,6 +17,11 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   only 3 [audio] lines; check XAudio/XMA import stubs and sound file reads; (2) async file I/O completions
   (overlapped NtReadFile event/APC) for the streaming .umd/.ass files; (3) thread 48 waiting at 0x8274F2B0 and
   thread 4 (game loop, sleep-polling 0x827602C0 <- 0x8280BBCC <- 0x827F1E30): find what flag it polls.
+- In flight at pause (~9:00 PM): fiber-switch logging added (runtime/src/fibers.cpp, "[fiber] switch #n
+  cur -> target lr", first 40 + every 10000th). Only ONE guest fiber was ever created in earlier runs: check
+  out/boot16.scda.log (run started ~8:55 PM, 330 s) for whether loader fibers switch back and forth or stop.
+  Next lead from game-loop reading: thread 4 (0x8280BBCC) is the normal per-frame loop (sleeps in
+  sub_82760270), so the loading state machine itself is what never advances.
 - Frames: out/shots10 (cinematic), out/shots13 (black phase). Logs out/boot13-15.scda.log (git-ignored).
 
 ## STATUS (2026-12-01 ~7:45 PM): boots into the opening cinematic
