@@ -54,8 +54,8 @@ What doesn't work yet:
   where a console has 512 MB in total). It keeps what the prologue used. For now the PC side simply gives it
   more room; without that, loading the Paladin ran out of memory in 2 of 3 runs. The real cause is being
   worked on.
-- Playing through the first mission has not been tested yet (Sam has only been watched standing at its start).
-- A thin light strip shows at the right edge of the picture.
+- Playing through the first mission has only just started: Sam walks through the Benghazi market, into the
+  square and down the stairs without problems; the rest of the mission is untested.
 - Speed still needs work (about 70 round trips between the game and the graphics side every frame).
 
 ### What it looks like
