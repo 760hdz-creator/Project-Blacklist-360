@@ -24,6 +24,9 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   "Safehouse" Benghazi), 45000..49500 (Start Briefing -> in-engine briefing -> Loadout A), 50500:B (Customize
   Gear, "B EXIT AND LAUNCH MISSION"), 51100:B (launch). boot63-66 OK with the heap fallback. boot66 (~10:15 PM): MISSION 1 IN-GAME (S_KOB,
   "Reach CIA safehouse", Benghazi market, ~19 fps, 1900 draws, 874 MB, out/shots66). Next: walk the mission.
+- boot67 (2026-12-03 ~2 PM): WALKING WORKS in mission 1. Route file scratch/route67.txt (boot66 route; briefing
+  presses 45000,45600,46300,47500,49500 + LY/RX/LX stick segments from 55000). out/shots67/fgrid.png: Sam walks
+  the market alley, into the guarded square, down stairs, along a wall; no crash to frame 61200. Next: longer walk.
 - A/B metric for memory work: Gear live MB at ~400 s, two runs per condition (pass/fail is too noisy).
 
 ## OLD (2026-12-02 ~4:30 PM): Skip Introduction reaches the PALADIN HUB (playable, SMI prompt)
