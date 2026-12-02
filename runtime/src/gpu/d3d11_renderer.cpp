@@ -2036,7 +2036,12 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
             {
                 // SCDA_SHADOW_NATIVE=1: single-level fetches read the guest-size pyramid level 0 (old).
                 static const bool shadowNative = getenv("SCDA_SHADOW_NATIVE") != nullptr;
-                srvs[slot] = !shadowNative && t.mipMaxLevel == 0 && z->second.fullSrv ? z->second.fullSrv.Get() : z->second.srv.Get();
+                // A single-level fetch (depth restore, shadow lookups) must not see the max mips: at scale 1
+                // bind level 0 alone (Blacklist's depth restore draw 470 sampled the chain: the horizon
+                // strip then passed the depth test over near geometry, a pale band).
+                ID3D11ShaderResourceView* level0 = z->second.fullSrv ? z->second.fullSrv.Get() :
+                    !z->second.mipSrv.empty() ? z->second.mipSrv[0].Get() : z->second.srv.Get();
+                srvs[slot] = !shadowNative && t.mipMaxLevel == 0 ? level0 : z->second.srv.Get();
                 continue;
             }
         // A resolve target: guest memory there does not hold the image, the host copy does.
