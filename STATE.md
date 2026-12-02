@@ -5,7 +5,19 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## RESUME HERE (2026-12-01 ~8:50 PM): opening cinematic plays, then black "Loading data" forever
+## RESUME HERE (2026-12-01 ~9:45 PM): reaches the SELECT DIFFICULTY menu (out/shots17/scda_frame_9000.bmp)
+- Black "Loading data" fixed by MmMapIoSpace (4482295): was a stub returning 0; Blacklist's XAudio maps each XMA
+  context through it. Now 0xA0000000 | phys. Boot path now: PRESS_START_BG.bik, save create (sc6_save.sav),
+  DLC enumerate, difficulty menu by frame 9000.
+- XMA port (xma_blacklist.cpp): Conviction-era xma_xaudio.cpp hooks were SC4 addresses and never built. Blacklist:
+  sub_8354E780 reads array reg 0x7FEA1800 (now PHYSICAL in xma.cpp EnsureArray), sub_8354F178(set) = kick,
+  sub_8354F008() = lock-all/sync over the set table 0x82088260 (320). Not yet verified that audio plays.
+- DeleteFiber hook (fibers.cpp): drops the host fiber so a reused guest fiber address starts fresh. The loading
+  tick (sub_827D5FC0) creates/deletes its fiber every frame.
+- In flight: boot18 = A presses at 9200/9800/10400 to start the campaign, frames out/shots18.
+- Next: get into the first mission; check [xma] / audio actually decodes (SCDA_TRACE_XMA=1).
+
+## OLD (2026-12-01 ~8:50 PM): opening cinematic plays, then black "Loading data" forever
 - Fixed since 7:45 PM: XamFree was a no-op -> 1 GB virtual heap dry after ~7 min (03ff90c). Now 0 OOM.
 - Black phase (frame ~10000 on): NOT a GPU deadlock. SCDA_TRACE_CP=1 (out/boot15.scda.log): CP presents ~60/s,
   only short waits (wait mem 0x1346 ~15 ms each = pacing). Unhandled PM4 0x3B INVALIDATE_STATE, 0x46 EVENT_WRITE,

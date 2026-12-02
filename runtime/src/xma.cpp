@@ -307,7 +307,10 @@ static void EnsureArray()
     }
     if (!g_array)
         g_array = GuestAllocPhysical(kContexts * kContextSize, 0x100);
-    memcpy(GuestPtr(0x7FEA1800), &g_array, 4);
+    // Physical, as the hardware register holds it: Blacklist's XAudio subtracts MmGetPhysicalAddress(context)
+    // from it to get the context index.
+    const uint32_t phys = g_array & 0x1FFFFFFF;
+    memcpy(GuestPtr(0x7FEA1800), &phys, 4);
 }
 
 SCDA_IMPORT(XMACreateContext)
