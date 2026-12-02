@@ -5,7 +5,22 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## RESUME HERE (2026-12-02 ~4:30 PM): Skip Introduction reaches the PALADIN HUB (playable, SMI prompt)
+## RESUME HERE (2026-12-02 ~7:15 PM): hub load OOM = Gear holds ~1 GB; workaround in test
+- CORRECTION: the MM-stats fix did NOT fix the hub: boot57 passed, boot58/59 OOM (same build). README + card
+  corrected (a84dc5c): "Paladin load runs out of memory in 2 of 3 runs".
+- Gear campaign-load burst varies per run (379/474/646/725 MB): timing-driven. Gear frees ~nothing across the
+  prologue -> hub change (prologue memory not reused). Stub check after difficulty select: no free-like stubs.
+- Attribution (boot60/61, [gear] lines): page requests come from normal loaders (package linker
+  Persistence.cpp:PersistData 832587E8, "Already loaded" 8325DE20, 837xxxxx, sub_82722108/8275E178 malloc
+  wrappers), spread out: no single leaker. Real question: why does our run keep ~700 MB live in the prologue
+  when a console has 512 MB total? Ideas: prologue not unloaded at the hub change (GC / level streaming
+  unload); disc 2 content merged into assets/game changing what loads; something holding GPU-deferred frees.
+- WORKAROUND (681dfb3): low heap 0x10000000-0x40000000 for 4 KB pages (Xenia layout) + main-heap-full fallback
+  into it (~1.75 GB). Clearly not the fix. boot62 = skip + hub + A at the SMI with it.
+- Also in 681dfb3: present only the swap's size_2d rect (fresh 552c8f4) for the right-edge strip (unverified).
+- A/B metric for memory work: Gear live MB at ~400 s, two runs per condition (pass/fail is too noisy).
+
+## OLD (2026-12-02 ~4:30 PM): Skip Introduction reaches the PALADIN HUB (playable, SMI prompt)
 - Fix (a21588c): MM_STATISTICS TitleTotalVirtualMemoryBytes = reserved + free physical (was Xenia's 0x2FFE0000);
   the Gear pool sized itself from total - reserved. Plus page-aligned NtAllocateVirtualMemory (f7295f9).
   boot57 (out/shots57/fgrid.png): videos, Paladin cutscene (frame 38000), Sam at the SMI "USE SMI" (41000), no
