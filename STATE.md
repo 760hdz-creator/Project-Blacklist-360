@@ -15,6 +15,11 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   (6004150). Translator v28. Not ported (conflicts): 8dad415/82fd75d/9b5f895/2bc9eba deferred memexport,
   7a609aa, e0c2679, 0d5025e, f39d5bd. Test launcher: tools/run_test.py (2nd monitor, else minimized; then use
   scda_frame_*.bmp, the window dumps are black when minimized).
+- SPEED ROOT (boot39 profile, SCDA_PROFILE=760:30): guest thread 100% busy polling D3D GetData sub_82548FD8
+  (via sub_832344C8, caller sub_832B0AD8) on occlusion queries: waits until GPU progress [device+11024] passes the
+  query's fence; our fences are written only when the renderer reaches them -> 4.7 fps. Deferred memexport
+  (this commit) did not change it. boot40 = A/B SCDA_CP_FENCES=2 (fences at parse time). fresh e0c2679 (GetData
+  sleeps), 9b5f895, 0d5025e not ported yet.
 - Speed now ~4.7 game fps in the prologue (26500->28000 in 318 s), render 27 ms/frame.
 - Open, in order: (1) flat pale band across the middle (water plane / reflection?); (2) sky too bright
   vs reference (dark stormy dusk; check exp bias: fresh "colour exp bias" + tfetch exp_adjust commits);
