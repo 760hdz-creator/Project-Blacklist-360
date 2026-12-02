@@ -29,7 +29,9 @@ SCDA_IMPORT(NtAllocateVirtualMemory)
             return;
         }
     }
-    else if (!(addr = GuestAllocVirtual(size, 0x10000)))
+    // Tag: the guest caller; through XAPI VirtualAlloc (sub_834E3F00, frame 96) its caller's lr at r1+88.
+    else if ((GuestAllocTag(uint32_t(ctx.lr) == 0x834E3F24 ? GuestLoad32(ctx.r1.u32 + 88) : uint32_t(ctx.lr)),
+                 !(addr = GuestAllocVirtual(size, 0x10000))))
     {
         ctx.r3.u64 = kStatusNoMemory;
         return;
@@ -56,6 +58,11 @@ SCDA_IMPORT(NtFreeVirtualMemory)
 {
     uint32_t start = GuestLoad32(ctx.r3.u32), size = GuestLoad32(ctx.r4.u32), type = ctx.r5.u32;
     uint32_t allocBase = GuestAllocations().BaseOf(start), allocSize = GuestAllocations().SizeOf(start);
+    // First calls (and every failure, capped): type, range, caller (through XAPI VirtualFree its caller's lr).
+    static int freeLogged = 0, failLogged = 0;
+    if (freeLogged++ < 40 || ((!allocBase || ((type & kMemRelease) && start != allocBase)) && failLogged++ < 40))
+        RuntimeLog("[mem] NtFreeVirtualMemory 0x%08X size 0x%X type 0x%X (alloc 0x%08X size 0x%X) lr 0x%08X r1+88 0x%08X\n", start, size,
+            type, allocBase, allocSize, uint32_t(ctx.lr), GuestLoad32(ctx.r1.u32 + 88));
     if (!allocBase)
     {
         ctx.r3.u64 = 0xC000009F; // STATUS_FREE_VM_NOT_AT_BASE (not inside any allocation)
@@ -162,6 +169,7 @@ SCDA_IMPORT(MmCreateKernelStack)
     uint32_t size = (ctx.r3.u32 + 0xFFF) & ~0xFFFu;
     if (!size)
         size = 0x10000;
+    GuestAllocTag(0x53544B00); // 'STK'
     uint32_t stack = GuestAllocVirtual(size, (ctx.r3.u32 & 0xF000) ? 0x1000 : 0x10000);
     ctx.r3.u64 = stack ? stack + size : 0;
 }

@@ -12,6 +12,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <alloc_tracker.h>
 #include <runtime.h>
 #include <thread_context.h>
 #include <title.h>
@@ -621,9 +622,12 @@ SCDA_IMPORT(vswprintf)
     std::string narrow;
     for (uint32_t a = fmt; GuestLoad16(a); a += 2)
         narrow += char(GuestLoad16(a));
-    uint32_t tmp = GuestAllocVirtual(uint32_t(narrow.size() + 1), 16); // shortcut: leaks a small block per call
+    const uint32_t tmpSize = uint32_t(narrow.size() + 1);
+    uint32_t tmp = GuestAllocVirtual(tmpSize, 16); // freed below (it leaked a block per call, fragmenting the heap)
     memcpy(GuestPtr(tmp), narrow.c_str(), narrow.size() + 1);
     std::string s = GuestFormat(tmp, { &ctx, -1, ctx.r5.u32 }, true);
+    GuestFreeVirtual(tmp, tmpSize);
+    GuestAllocations().Remove(tmp);
     for (size_t i = 0; i <= s.size(); i++)
         GuestStore16(ctx.r3.u32 + uint32_t(i * 2), i < s.size() ? uint8_t(s[i]) : 0);
     ctx.r3.u64 = s.size();

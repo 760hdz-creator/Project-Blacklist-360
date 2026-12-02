@@ -22,6 +22,9 @@ uint32_t GuestAllocVirtual(uint32_t size, uint32_t align = 0x1000);
 uint32_t GuestAllocPhysical(uint32_t size, uint32_t align = 0x1000);
 uint32_t GuestAllocService(uint32_t size, uint32_t align = 0x1000);
 void GuestFreeVirtual(uint32_t base, uint32_t size);
+// Tags the next virtual allocations of this thread (guest lr of the import, or a fourcc) for the
+// first out-of-memory report: live blocks of the virtual heap by tag.
+void GuestAllocTag(uint32_t tag);
 void GuestFreePhysical(uint32_t base, uint32_t size);
 // Bytes of the title's live virtual + physical allocations (freed ones excluded).
 uint32_t GuestTitleAllocatedBytes();

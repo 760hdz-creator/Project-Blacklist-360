@@ -7,7 +7,9 @@
 #include <cstdarg>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <mutex>
+#include <unordered_map>
 #include <string>
 #include <vector>
 #include <alloc_tracker.h>
@@ -53,6 +55,30 @@ void RuntimeLog(const char* fmt, ...)
     }
 }
 
+static thread_local uint32_t t_allocTag;
+static std::mutex g_tagMutex;
+static std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> g_tags; // virtual base -> (tag, size)
+void GuestAllocTag(uint32_t tag) { t_allocTag = tag; }
+
+// Live virtual-heap blocks by tag, biggest first (first out-of-memory only).
+static void DumpAllocTags()
+{
+    std::unordered_map<uint32_t, std::pair<uint64_t, uint32_t>> byTag; // tag -> (bytes, count)
+    {
+        std::lock_guard lock(g_tagMutex);
+        for (auto& [b, ts] : g_tags)
+        {
+            auto& e = byTag[ts.first];
+            e.first += ts.second;
+            e.second++;
+        }
+    }
+    std::vector<std::pair<uint32_t, std::pair<uint64_t, uint32_t>>> v(byTag.begin(), byTag.end());
+    std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second.first > b.second.first; });
+    for (size_t i = 0; i < v.size() && i < 30; i++)
+        RuntimeLog("[mem]   tag %08X: %llu KB in %u blocks\n", v[i].first, (unsigned long long)(v[i].second.first >> 10), v[i].second.second);
+}
+
 static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align)
 {
     if (align < 16)
@@ -67,10 +93,17 @@ static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align)
         if (n++ < 20 || (n & 1023) == 0)
             RuntimeLog("[mem] out of guest memory (size 0x%X) in heap 0x%08X: %llu KB free, largest block %llu KB (#%d)\n",
                 size, heap.Lo(), (unsigned long long)(total >> 10), (unsigned long long)(largest >> 10), n);
+        if (n == 1 && heap.Lo() == 0x40000000)
+            DumpAllocTags();
         return 0;
     }
     memset(g_base + addr, 0, size);
     GuestAllocations().Add(addr, size);
+    if (heap.Lo() == 0x40000000)
+    {
+        std::lock_guard lock(g_tagMutex);
+        g_tags[addr] = { t_allocTag, size };
+    }
     return addr;
 }
 
@@ -82,7 +115,12 @@ static GuestHeap g_serviceHeap(0x7F000000, 0x7FC00000);
 uint32_t GuestAllocVirtual(uint32_t size, uint32_t align) { return TitleHeapAlloc(g_virtualHeap, size, align); }
 uint32_t GuestAllocPhysical(uint32_t size, uint32_t align) { return TitleHeapAlloc(g_physicalHeap, size, align); }
 uint32_t GuestAllocService(uint32_t size, uint32_t align) { return TitleHeapAlloc(g_serviceHeap, size, align); }
-void GuestFreeVirtual(uint32_t base, uint32_t size) { g_virtualHeap.Free(base, size ? size : 16); }
+void GuestFreeVirtual(uint32_t base, uint32_t size)
+{
+    g_virtualHeap.Free(base, size ? size : 16);
+    std::lock_guard lock(g_tagMutex);
+    g_tags.erase(base);
+}
 void GuestFreePhysical(uint32_t base, uint32_t size) { g_physicalHeap.Free(base, size ? size : 16); }
 uint32_t GuestTitleAllocatedBytes()
 {

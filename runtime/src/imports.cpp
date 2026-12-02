@@ -163,6 +163,7 @@ SCDA_IMPORT(KeReleaseSpinLockFromRaisedIrql) { __imp__KfReleaseSpinLock(ctx, bas
 // XamAlloc(Flags, Size, u32* Result)
 SCDA_IMPORT(XamAlloc)
 {
+    GuestAllocTag(uint32_t(ctx.lr));
     uint32_t addr = GuestAllocVirtual(ctx.r4.u32, 0x10);
     GuestStore32(ctx.r5.u32, addr);
     ctx.r3.u64 = addr ? 0 : 0x8007000E; // E_OUTOFMEMORY

@@ -393,15 +393,15 @@ static void RenderThread(DisplaySettings s)
             SetWindowTextW(hwnd, title);
             // Leak watch: host memory and handles once a minute.
             static ULONGLONG lastMem = 0;
-            if (GetTickCount64() - lastMem > 60000)
+            if (GetTickCount64() - lastMem > 20000)
             {
                 lastMem = GetTickCount64();
                 PROCESS_MEMORY_COUNTERS_EX pmc{ sizeof(pmc) };
                 DWORD handles = 0;
                 GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc));
                 GetProcessHandleCount(GetCurrentProcess(), &handles);
-                RuntimeLog("[mem] %.0f s: working set %zu MB, private %zu MB, handles %lu\n", (GetTickCount64() - startTick) / 1000.0,
-                    size_t(pmc.WorkingSetSize >> 20), size_t(pmc.PrivateUsage >> 20), handles);
+                RuntimeLog("[mem] %.0f s: working set %zu MB, private %zu MB, handles %lu, guest title %u MB\n", (GetTickCount64() - startTick) / 1000.0,
+                    size_t(pmc.WorkingSetSize >> 20), size_t(pmc.PrivateUsage >> 20), handles, uint32_t(GuestTitleAllocatedBytes() >> 20));
             }
         }
     }
