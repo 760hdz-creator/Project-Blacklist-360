@@ -30,8 +30,12 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   on the pale band.
 - BAND (boot42 SCDA_PIXEL_WATCH=30500,600,310): composite draw 709 (vs 2597b3054581d948 ps cac5c8b209eaa212)
   leaves the pixel ~0.002; then draw 804 vs 9c447dedd0e533e8 ps 3c816d6d82747499 (3D mesh, cull on, rt
-  130004B0/00230000, column-tile viewport 640x720) writes teal 0.033 0.061 0.055 = the band. Likely the creek
-  water surface (forward pass). Next: its HLSL (out/hlsl43) and textures (reflection / refraction / depth).
+  130004B0/00230000, column-tile viewport 640x720) writes teal 0.033 0.061 0.055 = the band. NOT water: draws 802-804 sample a 2048x256 DXT5
+  strip (08F56000) = distant horizon/treeline panorama, z-test on / z-write off against EDRAM depth 0x546 (D24FS8).
+  That depth is restored by draw 470 (vs 097ac8b1f3a3da50 ps fdde0fe29a71e030, mask 0, z write) from the G-buffer
+  depth resolve 009F5000 fetched as k_24_8_FLOAT (fmt 23) -> now our depth pyramid (column tiles merged). Band =
+  depth test passing over near geometry. boot44 = A/B SCDA_NO_DEPTH_PYRAMID=1. Suspects: pyramid tile merge,
+  D24FS8 (20e4) vs our linear float, restore shader expectations. HLSL in out/hlsl43.
 - Open, in order: (1) flat pale band across the middle (water plane / reflection?); (2) sky too bright
   vs reference (dark stormy dusk; check exp bias: fresh "colour exp bias" + tfetch exp_adjust commits);
   (3) SPEED: render 26-28 ms/frame and slow game (frame 26000 at 602 s, 28000 at 982 s): synchronous memexport
