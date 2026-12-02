@@ -18,6 +18,12 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   SCDA_DEPTH_WRITEBACK), VS-only memexport (u7 log, MemExportApply; never fired: carrier is the PS), D3D 11_1 device.
 - Visibility draws (frame trace boot26): prim 1 count 677 vs 7afd771591a88d63 ps dac9a31abf0a7dc1 (and vs
   5ad544f1497951bd ps f588ac8fc23e8d59) into rt 0x04000140 colorinfo 0x35B/0x3D6, after the Hi-Z depth chain.
+- ~5:05 AM PORTED (cb3c402): fresh fb50d74 PS memexport (k_8 window from the PS stream constant, u7, guest
+  write-back, log "[memexport] PS ... window"), 4402dfd Hi-Z pyramid (R32 + max mips by dest base, bound for
+  k_24_8 fetches; column-tile offset added), 999ebbf point size (MINMAX only for VS sizes), param-gen floor for
+  memexport PS. Translator v26 (shader cache rebuilds). boot35 (out/boot35.log, out/shots35) = first test.
+  Check: [shader] ... uses MEMEXPORT, [memexport] PS window / draw wrote, [resolve] depth pyramid, draw counts.
+  If the window is 0: Blacklist's stream constant differs from Conviction's (print c0/c1 from the log line).
 - boot34 (detached, ~4:30 AM) dumps HLSL of those shaders to out/hlsl34 (SCDA_DUMP_HLSL; evicted from v25 cache).
 
 ## OLD (2026-12-01 ~9:45 PM): reaches the SELECT DIFFICULTY menu (out/shots17/scda_frame_9000.bmp)
