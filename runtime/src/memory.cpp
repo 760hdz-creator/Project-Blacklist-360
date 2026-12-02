@@ -1,5 +1,6 @@
 // Virtual and physical memory kernel HLE over the runtime's guest bump allocators.
 #include <windows.h>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <alloc_tracker.h>
@@ -165,7 +166,12 @@ SCDA_IMPORT(MmQueryStatistics)
     GuestStore32(s + 4, kTotalPages);
     GuestStore32(s + 8, kKernelPages);
     GuestStore32(s + 12, avail);
-    GuestStore32(s + 16, 0x2FFE0000);                 // title total virtual bytes (Xenia)
+    // Title total virtual bytes: reserved + what physical memory is left, so total - reserved (the free virtual
+    // memory GlobalMemoryStatus reports) is the free RAM of a 512 MB console. Xenia's constant 0x2FFE0000
+    // (768 MB) made Blacklist size its Gear pool to 768 MB - reserved: +515 MB at the campaign load, 860 MB live,
+    // the hub load then ran the 1 GB heap out. SCDA_TITLE_VIRTUAL_XENIA=1: the constant (old).
+    static const bool xeniaTotal = getenv("SCDA_TITLE_VIRTUAL_XENIA") != nullptr;
+    GuestStore32(s + 16, xeniaTotal ? 0x2FFE0000u : uint32_t(std::min<uint64_t>(GuestTitleAllocatedBytes() + uint64_t(avail) * 0x1000, 0x2FFE0000u)));
     GuestStore32(s + 20, GuestTitleAllocatedBytes()); // title reserved virtual bytes
     GuestStore32(s + 24, kTotalPages - kKernelPages - avail);
     GuestStore32(s + 36, kImagePages);

@@ -58,7 +58,25 @@ void RuntimeLog(const char* fmt, ...)
 static thread_local uint32_t t_allocTag;
 static std::mutex g_tagMutex;
 static std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> g_tags; // virtual base -> (tag, size)
+static std::unordered_map<uint32_t, std::pair<uint64_t, uint64_t>> g_tagTotals; // tag -> (allocated, freed) bytes
 void GuestAllocTag(uint32_t tag) { t_allocTag = tag; }
+
+// The 3 tags with the most live bytes: "tag live/allocated/freed MB" (the 20 s [mem] line).
+std::string GuestAllocTagReport()
+{
+    std::lock_guard lock(g_tagMutex);
+    std::vector<std::pair<uint32_t, std::pair<uint64_t, uint64_t>>> v(g_tagTotals.begin(), g_tagTotals.end());
+    std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second.first - a.second.second > b.second.first - b.second.second; });
+    std::string out;
+    char buf[96];
+    for (size_t i = 0; i < v.size() && i < 3; i++)
+    {
+        snprintf(buf, sizeof(buf), " %08X %llu/%llu/%llu", v[i].first, (unsigned long long)((v[i].second.first - v[i].second.second) >> 20),
+            (unsigned long long)(v[i].second.first >> 20), (unsigned long long)(v[i].second.second >> 20));
+        out += buf;
+    }
+    return out;
+}
 
 // Live virtual-heap blocks by tag, biggest first (first out-of-memory only).
 static void DumpAllocTags()
@@ -103,6 +121,7 @@ static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align)
     {
         std::lock_guard lock(g_tagMutex);
         g_tags[addr] = { t_allocTag, size };
+        g_tagTotals[t_allocTag].first += size;
     }
     return addr;
 }
@@ -119,7 +138,11 @@ void GuestFreeVirtual(uint32_t base, uint32_t size)
 {
     g_virtualHeap.Free(base, size ? size : 16);
     std::lock_guard lock(g_tagMutex);
-    g_tags.erase(base);
+    if (auto it = g_tags.find(base); it != g_tags.end())
+    {
+        g_tagTotals[it->second.first].second += it->second.second;
+        g_tags.erase(it);
+    }
 }
 void GuestFreePhysical(uint32_t base, uint32_t size) { g_physicalHeap.Free(base, size ? size : 16); }
 uint32_t GuestTitleAllocatedBytes()

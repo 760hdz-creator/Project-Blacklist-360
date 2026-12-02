@@ -400,8 +400,10 @@ static void RenderThread(DisplaySettings s)
                 DWORD handles = 0;
                 GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc));
                 GetProcessHandleCount(GetCurrentProcess(), &handles);
-                RuntimeLog("[mem] %.0f s: working set %zu MB, private %zu MB, handles %lu, guest title %u MB\n", (GetTickCount64() - startTick) / 1000.0,
-                    size_t(pmc.WorkingSetSize >> 20), size_t(pmc.PrivateUsage >> 20), handles, uint32_t(GuestTitleAllocatedBytes() >> 20));
+                std::string GuestAllocTagReport();
+                RuntimeLog("[mem] %.0f s: working set %zu MB, private %zu MB, handles %lu, guest title %u MB; tags live/alloc/freed MB:%s\n",
+                    (GetTickCount64() - startTick) / 1000.0, size_t(pmc.WorkingSetSize >> 20), size_t(pmc.PrivateUsage >> 20), handles,
+                    uint32_t(GuestTitleAllocatedBytes() >> 20), GuestAllocTagReport().c_str());
             }
         }
     }

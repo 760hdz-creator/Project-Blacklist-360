@@ -1,0 +1,85 @@
+<div align="center">
+
+<img src="docs/banner.jpg" alt="Project Blacklist 360" width="100%">
+
+# Project Blacklist 360
+
+**Tom Clancy's Splinter Cell: Blacklist (Xbox 360) rebuilt as a native PC game.**
+
+[![Status](https://img.shields.io/badge/status-in--game-orange)](#status)
+
+This project is free, and it stays free. I work on it in my free time. If you'd like to support that, you can leave a tip on Ko-fi. Donations are completely optional and don't unlock anything.
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/8gram_labs)
+
+A static recompilation by 8gram Labs: the original Xbox 360 game code (PowerPC) is translated to C++ and compiled
+natively for 64-bit Windows, with its own Direct3D 11 renderer in place of the Xbox 360 graphics chip.
+
+</div>
+
+> [!IMPORTANT]
+> - Only download from the official [Forge](https://git.8gramlabs.com/8gramlabs/Project-Blacklist-360/releases),
+>   [GitLab](https://gitlab.com/octagram-labs-group/Project-Blacklist-360/-/releases) or [GitHub](https://github.com/760hdz-creator/Project-Blacklist-360/releases) release pages,
+>   or from recomp launcher sites like [RecompLauncher](https://recomplauncher.com) or [Quiver](https://github.com/tgeorgiadis/quiver). All of the source
+>   code is right here, so you're always welcome to check what it does or build it yourself.
+
+> No game code or data ships with this project. You need your own copy of
+> Splinter Cell: Blacklist for the Xbox 360 (both discs; title update 3 recommended).
+
+There is also a PS3 version of this project: [Project Blacklist](https://git.8gramlabs.com/8gramlabs/Project-Blacklist).
+
+## Status
+
+**In-game.** (Updated 2026-12-02.) No release yet.
+
+What works today:
+
+- The game boots, plays the logos and the intro video, and reaches the menus and the difficulty select.
+- The first mission (the Guam prologue) loads and draws correctly, and Sam can move around. Audio is decoded (not yet checked by ear).
+- It runs at about **24 frames per second** in the prologue (the target is a steady 30).
+- Both discs are merged into one game folder, so no disc swap is ever needed.
+
+What doesn't work yet:
+
+- "Skip Introduction" (straight to the Paladin hub) runs out of memory while loading the hub. Being worked on.
+- Nothing past the start of the prologue has been tested.
+
+### What it looks like
+
+Frames the game itself saved during a test run (not screen captures), in the prologue:
+
+![Prologue, the culvert](docs/screens/prologue_creek.jpg)
+
+![Prologue, Sam by the rocks](docs/screens/prologue_rocks.jpg)
+
+### Recent progress (2026-12-01 to 12-02)
+
+- **The world draws.** Blacklist decides what to draw with a test that runs on the graphics chip: it draws the
+  big objects' depth, shrinks it down step by step, then draws one dot per object to check whether that object
+  is hidden. The CPU reads the results back from memory. On the Xbox 360 those results reach memory through a
+  feature called memory export, which our shader translator didn't support, so every object looked hidden and
+  only the sky was drawn. Memory export, the depth copies and the depth pyramid are now in.
+- **Correct lighting and exposure.** The sky was blown out and a pale band crossed the screen. Fixes: the
+  graphics chip's exponent scaling on render targets and copies, and pixel shaders that write their own depth
+  (that depth was being thrown away).
+- **Split-screen tiles.** The game draws its main scene in two halves, side by side, to fit the Xbox 360's small
+  on-chip memory. The right half was copied to the wrong place.
+- **Speed: about 5 to 24 fps.** The game waits on the graphics side about 70 times a frame. Each wait used to
+  cost a few milliseconds of polling; now the threads wake each other right away.
+- **Audio.** The game drives the Xbox 360 audio chip directly; those commands now reach our audio decoder.
+
+## How it's built
+
+- `tools/recomp.sh` translates the game's code (`config/bl_config.toml`) with XenonRecomp into `generated/`.
+- `runtime/` is the PC side: the Xbox 360 system functions the game calls (files, threads, memory, audio, input,
+  saves), and the graphics: a command processor that reads the game's GPU commands and a Direct3D 11 renderer.
+- The two discs and the title update are merged with `tools/disc_merge.py`; all three give the same game code.
+
+## Tools
+
+- `SCDA_DUMP_FRAME=<n,...>` and `SCDA_DUMP_BACKBUFFER=1`: save those frames as images.
+- `SCDA_AUTOPRESS="<frame>:<button>,..."`: press controller buttons at given frames (test routes).
+- `SCDA_TRACE_FRAME=<n>`: log every draw and copy of one frame. `SCDA_PIXEL_WATCH=<frame>,<x>,<y>`: log every
+  draw that changes one pixel (add `SCDA_PIXEL_WATCH_DEPTH=1` for its depth).
+- Tracy profiler zones (`-DBL_TRACY=ON`), see `docs/PERF.md`.
+- `tools/name_transfer.py`: names about 9,000 functions by matching them with the PS3 version.
