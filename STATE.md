@@ -34,7 +34,11 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   strip (08F56000) = distant horizon/treeline panorama, z-test on / z-write off against EDRAM depth 0x546 (D24FS8).
   That depth is restored by draw 470 (vs 097ac8b1f3a3da50 ps fdde0fe29a71e030, mask 0, z write) from the G-buffer
   depth resolve 009F5000 fetched as k_24_8_FLOAT (fmt 23) -> now our depth pyramid (column tiles merged). Band =
-  depth test passing over near geometry. boot44 = A/B SCDA_NO_DEPTH_PYRAMID=1. Suspects: pyramid tile merge,
+  depth test passing over near geometry. boot44 A/B SCDA_NO_DEPTH_PYRAMID=1: band thinner.
+  Fixed part (this commit): single-level k_24_8 fetches bind pyramid level 0 only. boot45 (out/shots45/fgrid.png):
+  30500 thin horizon line only, 32000 (camera turned) still a mid-screen band. Next: pixel-watch a band pixel in
+  32000-like view; check whether the restored depth (draw 470) covers terrain/foliage drawn outside the G-buffer
+  depth resolve, and the restore's scissor (sc 00018000) / column tiles. Suspects: pyramid tile merge,
   D24FS8 (20e4) vs our linear float, restore shader expectations. HLSL in out/hlsl43.
 - Open, in order: (1) flat pale band across the middle (water plane / reflection?); (2) sky too bright
   vs reference (dark stormy dusk; check exp bias: fresh "colour exp bias" + tfetch exp_adjust commits);
