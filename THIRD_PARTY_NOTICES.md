@@ -17,6 +17,7 @@ Project Blacklist 360 is licensed under GPL-3.0 (see `LICENSE`). It builds on or
 | Dear ImGui (v1.91.9) | MIT | Settings overlay, vendored unmodified in `runtime/thirdparty/imgui/` | https://github.com/ocornut/imgui |
 | AMD FidelityFX CAS | MIT | Sharpening filter math, reimplemented in `kPostPs` (`runtime/src/gpu/d3d11_renderer.cpp`) | https://github.com/GPUOpen-Effects/FidelityFX-CAS |
 | SMAA (Jimenez, Echevarria, Masia, Navarro, Gutierrez) | MIT-style (`runtime/src/gpu/smaa/LICENSE.txt`) | `SMAA.hlsl`, `AreaTex.h`, `SearchTex.h` vendored unmodified in `runtime/src/gpu/smaa/` (commit 71c806a); anti-aliasing option | https://github.com/iryoku/smaa |
+| NVIDIA Image Scaling SDK 1.0.3 (NVIDIA) | MIT (`runtime/src/gpu/nis/LICENSE.txt`) | `NIS_Config.h`, `NIS_Scaler.h` vendored unmodified in `runtime/src/gpu/nis/` (commit 35e13ba; `nis_hlsl.inc` = NIS_Scaler.h as a raw string); Upscaler=NIS option | https://github.com/NVIDIAGameWorks/NVIDIAImageScaling |
 | Tracy (v0.11.1) | BSD-3-Clause | Optional profiler client (`-DBL_TRACY=ON`), from `external/tracy` | https://github.com/wolfpld/tracy |
 
 The runtime started as a copy of 8gram Labs's Splinter Cell: Conviction recomp (TCSCC Recomp, GPL-3.0), and

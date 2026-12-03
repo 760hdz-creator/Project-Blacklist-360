@@ -32,6 +32,9 @@ struct DisplaySettings
     // [Display] Upscaling=Off|Native|Quality|Balanced|Performance|UltraPerformance: Off uses Scale;
     // the others pick Scale from the window height (UpscalingScale) and upscale to the window.
     enum Upscaling { UpOff, UpNative, UpQuality, UpBalanced, UpPerformance, UpUltraPerformance } upscaling = UpOff;
+    // [Display] Upscaler=Lanczos|NIS: the filter that scales up to the window (NIS: NVIDIA Image Scaling,
+    // up to 2x per axis; larger ratios keep Lanczos).
+    enum Upscaler { UpscalerLanczos, UpscalerNis } upscaler = UpscalerLanczos;
     // HDR output ([Display] HDR=1, off by default): scRGB swapchain on an HDR display; the game's SDR
     // image at HDRPaperWhite nits with highlights expanded up to HDRPeak nits (= paper white: none).
     bool hdr = false;

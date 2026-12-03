@@ -18,6 +18,7 @@
 #include <gpu/draw_state.h>
 #include <prompts.h>
 #include <gpu/gamma_ramp.h>
+#include <gpu/nis.h>
 #include <gpu/smaa.h>
 #include <gpu/shader_compiler.h>
 #include <gpu/xenos/translate.h>
@@ -517,6 +518,14 @@ struct DrawResources
     // PostFx (kPostPs): its constants and two intermediate targets, (re)made at the size a pass needs.
     ComPtr<ID3D11PixelShader> postPs;
     Smaa smaa; // AntiAliasing=SMAA (optional: not ready = FXAA-less plain path)
+    Nis nis;   // Upscaler=NIS (optional: not ready = Lanczos)
+    struct NisTarget
+    {
+        ComPtr<ID3D11Texture2D> texture;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        ComPtr<ID3D11UnorderedAccessView> uav;
+        uint32_t width = 0, height = 0;
+    } nisTarget;
     ComPtr<ID3D11Buffer> postConstants;
     ComPtr<ID3D11PixelShader> hdrPs; // kHdrPs, with hdrConstants (paper white, peak / paper white)
     ComPtr<ID3D11Buffer> hdrConstants;
@@ -910,6 +919,8 @@ bool D3D11Renderer::CreateDrawResources()
         }
         if (!r->smaa.Init(m_device, &error))
             RuntimeLog("[d3d11] SMAA unavailable: %s\n", error.c_str());
+        if (!r->nis.Init(m_device, &error))
+            RuntimeLog("[d3d11] NIS unavailable: %s\n", error.c_str());
     }
     {
         // Optional: without it HDR output stays off.
@@ -4392,8 +4403,43 @@ void D3D11Renderer::BlitPost(ID3D11ShaderResourceView* source)
             PostPass(cur, t.rtv.Get(), t.width, t.height, 2, false);
             cur = t.srv.Get();
         }
-    const int scaleMode = m_postFx.upscale && sd.Width && sd.Width < m_width ? 1 : 0;
-    if (m_postFx.sharpness > 0.0f)
+    int scaleMode = m_postFx.upscale && sd.Width && sd.Width < m_width ? 1 : 0;
+    bool nisRan = false; // NIS sharpened already: no CAS pass
+    // NIS (Upscaler=NIS): one compute pass to the window size into an FP16 UAV target, then the usual
+    // copy (+ CAS when Sharpening is on, + gamma ramp) into the back buffer. Ratios over 2x keep Lanczos.
+    if (scaleMode == 1 && m_postFx.nis && r.nis.Ready() && Nis::Supports(sd.Width, sd.Height, m_width, m_height))
+    {
+        auto& t = r.nisTarget;
+        if (t.width != m_width || t.height != m_height || !t.uav)
+        {
+            t = {};
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = m_width;
+            td.Height = m_height;
+            td.MipLevels = td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+            td.SampleDesc.Count = 1;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+            if (SUCCEEDED(m_device->CreateTexture2D(&td, nullptr, &t.texture)) &&
+                SUCCEEDED(m_device->CreateShaderResourceView(t.texture.Get(), nullptr, &t.srv)) &&
+                SUCCEEDED(m_device->CreateUnorderedAccessView(t.texture.Get(), nullptr, &t.uav)))
+                t.width = m_width, t.height = m_height;
+            else
+                t = {};
+        }
+        m_context->OMSetRenderTargets(0, nullptr, nullptr); // cur may still be bound as a target
+        r.bound = false;
+        r.srvShadow = false;
+        // NIS sharpness: the Sharpening setting (0..1), else a moderate default (NIS's own upscaler sharpens).
+        if (t.uav && r.nis.Run(m_context, cur, sd.Width, sd.Height, t.uav.Get(), m_width, m_height,
+                               m_postFx.sharpness > 0.0f ? m_postFx.sharpness : 0.25f))
+        {
+            cur = t.srv.Get();
+            scaleMode = 4; // copy
+            nisRan = true;
+        }
+    }
+    if (m_postFx.sharpness > 0.0f && !nisRan)
         if (auto& t = target(1, m_width, m_height); t.rtv)
         {
             PostPass(cur, t.rtv.Get(), m_width, m_height, scaleMode, false);
