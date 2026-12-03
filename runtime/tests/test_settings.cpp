@@ -15,16 +15,13 @@ TEST(settings_defaults_when_missing)
     CHECK_EQ(s.scale, 1.0f);
     CHECK(s.mode == DisplaySettings::Windowed);
     CHECK(s.vsync);
-    CHECK(!s.cleanGoggles); // authentic goggle overlay unless asked
-    CHECK(!s.drawBackFaces); // console culling by default (mirrors need it)
     CHECK_EQ(s.fov, 75u);   // the game's own field of view
 }
 
 TEST(settings_parsed)
 {
     DisplaySettings s = LoadDisplaySettings(Ini("[Display]\nScale=2\nMode=borderless\nVSync=0\nCleanGoggles=1\n"));
-    CHECK(s.cleanGoggles);
-    CHECK(LoadDisplaySettings(Ini("[Display]\nDrawBackFaces=1\n")).drawBackFaces);
+    CHECK(s.mode == DisplaySettings::Borderless && !s.vsync);
     CHECK_EQ(LoadDisplaySettings(Ini("[Display]\nFOV=95\n")).fov, 95u);
     CHECK_EQ(LoadDisplaySettings(Ini("[Display]\nFOV=300\n")).fov, 75u);
     CHECK_EQ(s.scale, 2.0f);
@@ -113,6 +110,6 @@ TEST(save_setting_keeps_other_lines)
     CHECK_EQ(text, std::string("[Input]\r\nPlayStationNative=1\r\nButtonPrompts=Auto\r\n\r\n[Display]\r\nscale=2\r\nCleanGoggles=1\r\n"
                                "Sharpening=25\r\n\r\n[Update]\r\nCheckOnStart=0\r\n"));
     DisplaySettings s = LoadDisplaySettings(p);
-    CHECK(s.scale == 2 && s.cleanGoggles && s.sharpening == 25);
+    CHECK(s.scale == 2 && s.sharpening == 25);
     CHECK(!LoadUpdateSettings(p).checkOnStart);
 }

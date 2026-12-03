@@ -85,9 +85,7 @@ void Apply(const DisplaySettings& s)
     g_renderer->SetVsync(s.vsync);
     g_renderer->SetAnisotropy(s.anisotropy);
     g_renderer->SetLodBias(s.textureSharpness * -0.5f);
-    g_renderer->SetCleanGoggles(s.cleanGoggles);
     g_renderer->SetGamma(float(s.gamma) / 100.0f);
-    g_renderer->SetDrawBackFaces(s.drawBackFaces);
     g_renderer->SetUltrawide(s.ultrawide);
     InterruptsSetVblankRate(s.frameRate >= 60 ? 120 : 60);
     g_renderer->SetHdr({ s.hdr, float(s.hdrPeakNits), float(s.hdrPaperWhiteNits) });
@@ -109,16 +107,12 @@ void Save(const DisplaySettings& before, const DisplaySettings& after)
         save("TextureSharpness", std::to_string(after.textureSharpness));
     if (before.anisotropy != after.anisotropy)
         save("Anisotropy", std::to_string(after.anisotropy));
-    if (before.cleanGoggles != after.cleanGoggles)
-        save("CleanGoggles", after.cleanGoggles ? "1" : "0");
     if (before.fov != after.fov)
         save("FOV", std::to_string(after.fov));
     if (before.frameRate != after.frameRate)
         save("FrameRate", std::to_string(after.frameRate));
     if (before.ultrawide != after.ultrawide)
         save("Ultrawide", after.ultrawide ? "1" : "0");
-    if (before.drawBackFaces != after.drawBackFaces)
-        save("DrawBackFaces", after.drawBackFaces ? "1" : "0");
     if (before.antiAliasing != after.antiAliasing)
         save("AntiAliasing", AntiAliasingName(after.antiAliasing));
     if (before.sharpening != after.sharpening)
@@ -193,8 +187,6 @@ void DisplayTab(DisplaySettings& s)
         s.frameRate = rate ? 60 : 30;
     Hint("Raises the game's 30 fps cap to 60. Game speed is unchanged (the game runs on wall time). Needs a fast "
          "CPU and GPU; heavy scenes may run between 30 and 60. Not higher: the PC version's physics break above 60.");
-    ImGui::Checkbox("Clean goggles", &s.cleanGoggles);
-    Hint("Night, thermal and EMF vision without the scanlines and noise.");
     const bool hdrDisplay = g_renderer->HdrDisplay();
     ImGui::BeginDisabled(!hdrDisplay && !s.hdr);
     ImGui::Checkbox("HDR output", &s.hdr);
@@ -293,9 +285,6 @@ void GraphicsTab(DisplaySettings& s)
     Hint("The filter that scales the picture up to the window when Upscaling is on. NIS (NVIDIA Image Scaling, works on "
          "any GPU) sharpens while it scales (strength: Sharpening, else a light default); it covers up to 2x, larger "
          "steps use Lanczos.");
-    ImGui::Checkbox("Solid walls from inside", &s.drawBackFaces);
-    Hint("Draws opaque surfaces from both sides, so one-sided walls stay solid when the camera is inside a building "
-         "(Iceland). Off = the console's culling.");
     const float scale = EffectiveScale(s);
     const uint32_t w = g_renderer->Width(), h = g_renderer->Height();
     const char* how = 720 * scale > h ? "filtered down" : 720 * scale < h ? (s.upscaling != DisplaySettings::UpOff ? "Lanczos upscale" : "bilinear") : "1:1";

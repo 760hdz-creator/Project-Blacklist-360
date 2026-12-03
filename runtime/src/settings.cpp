@@ -109,10 +109,6 @@ DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini)
             if (v >= 1 && v <= 16)
                 s.anisotropy = uint32_t(v);
         }
-        else if (key == "cleangoggles")
-            s.cleanGoggles = Truthy(value);
-        else if (key == "drawbackfaces")
-            s.drawBackFaces = Truthy(value);
         else if (key == "framerate")
         {
             const int v = atoi(value.c_str());

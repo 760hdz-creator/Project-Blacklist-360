@@ -13,13 +13,6 @@ struct DisplaySettings
     // [Display] TextureSharpness=0|1|2: mip LOD bias 0 / -0.5 / -1.0 on the same textures (linear min/mag,
     // mipmapped). Default 0 = the console's mip choice.
     uint32_t textureSharpness = 0;
-    // Quality of life, off by default (authentic): goggle vision modes without the scanline overlay
-    // and without the thermal/EMF noise displacement ([Display] CleanGoggles=1).
-    bool cleanGoggles = false;
-    // Opaque surfaces drawn from both sides ([Display] DrawBackFaces=1). Default off = the console's
-    // culling: the Iceland shack holes were the BSP index-offset bug, and drawing both sides put the
-    // back of the mirror wall into the Hotel bathroom mirror's reflection pass.
-    bool drawBackFaces = false;
     // Field of view in degrees ([Display] FOV=60..110). 75 is the game's own (nothing is changed).
     uint32_t fov = 75;
     // [Display] Ultrawide=1 (off by default): in a window wider than 16:9 the view widens (Hor+) instead of
