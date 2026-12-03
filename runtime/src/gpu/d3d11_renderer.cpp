@@ -3980,8 +3980,11 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                     z.full = nullptr, z.fullSrv = nullptr, z.fullUav = nullptr, z.fullW = z.fullH = 0;
                 if (z.fullUav)
                 {
-                    const int32_t q[8] = { int32_t(scale) * (res.hasRect ? std::max(res.rect[0], 0) : 0), int32_t(scale) * (res.hasRect ? std::max(res.rect[1], 0) : 0),
-                        0, 0, int32_t(layout.samplesX), int32_t(layout.samplesY), 0, 0 };
+                    // rect.zw = the rect in full-scale texels (mode 0 skips texels past it: 0 wrote nothing,
+                    // so Scale 2+ depth restore and shadows read an empty level 0), dstOff = the tile offset.
+                    const int32_t s = int32_t(scale);
+                    const int32_t q[8] = { s * rx0, s * ry0, s * rw, s * rh, int32_t(layout.samplesX), int32_t(layout.samplesY), 0,
+                        int32_t((s * dx) | ((s * dy) << 16)) };
                     m_context->UpdateSubresource(r.saturateRect.Get(), 0, nullptr, q, 0, 0);
                     ID3D11ShaderResourceView* srv = zsrv->second.Get();
                     ID3D11UnorderedAccessView* uav = z.fullUav.Get();
