@@ -28,8 +28,12 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   package root this+312/316, which stays empty (SCDA_TRACE_FILEMGR=1: "UMDs\Blacklist.asstrm ... package root
   length 0"). The root is set by the HDD-install manager: sub_8271E220 / sub_8271E380 (fn tables 0x8205DFA0,
   0x82403B10) re-enumerate type 2, find the registered pack (sub_8271DBC0) and XamContentCreate it as root
-  "HDD_INSTALL", gated by install-state checks (singleton vt+316 == 2, vt+312, this vt+28). NEXT: find which
-  check fails (log sub_8271E380 calls/returns), likely an install-state / XamContentGetDeviceState answer.
+  "HDD_INSTALL", gated by install-state checks (singleton vt+316 == 2, vt+312, this vt+28).
+  boot99 (SCDA_TRACE_FILEMGR=1 also logs [install] calls): sub_8271E220 / sub_8271E380 are NEVER called at boot
+  or mission load. 0x82403B10 is a (function, message id) table: 8271DCF0/4000E803, 8271E0F8/40004A03,
+  8271E220/40005704, 8271E380/4000EC04, so they are UI/message handlers: the HDD_INSTALL mount most likely
+  happens only from a menu action (an "install"/HD option). NEXT: find the menu that sends 0x4000EC04 (search the
+  Scaleform/UI code for that id), then drive it with autopress and check [filemgr] package root length > 0.
 - HOST CRASH 2026-12-02 ~10:30 PM was vjoy.sys 2.1.9 (BSOD 0x3B, also 11/14), hit through SDL_Init opening HID
   devices during a test run. vJoy disabled on the host; SCDA_AUTOPRESS runs no longer start SDL (4ee782f).
 - GEARTRACK (boot89-91, 2026-12-02 ~11 PM): SCDA_GEARTRACK=1 hooks the Gear manager (object 0x841027C0, vtable

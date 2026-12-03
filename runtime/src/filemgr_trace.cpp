@@ -33,3 +33,25 @@ PPC_FUNC(sub_8250C5C0)
     }
     __imp__sub_8250C5C0(ctx, base);
 }
+
+// HDD-install manager (fn tables 0x8205DFA0 / 0x82403B10): sub_8271E220 mounts the registered content package as
+// "HDD_INSTALL", sub_8271E380 decides whether to. Logged with their arguments and results under SCDA_TRACE_FILEMGR.
+extern "C" PPC_FUNC(__imp__sub_8271E220);
+extern "C" PPC_FUNC(__imp__sub_8271E380);
+extern "C" PPC_FUNC(__imp__sub_8271D850);
+
+static void TraceCall(const char* name, PPCContext& ctx, uint8_t* base, void (*real)(PPCContext&, uint8_t*))
+{
+    static const bool on = getenv("SCDA_TRACE_FILEMGR") != nullptr;
+    if (!on)
+        return real(ctx, base);
+    const uint32_t r3 = ctx.r3.u32, r4 = ctx.r4.u32, r5 = ctx.r5.u32, r6 = ctx.r6.u32, lr = uint32_t(ctx.lr);
+    real(ctx, base);
+    static int n = 0;
+    if (n++ < 200)
+        RuntimeLog("[install] %s(0x%08X, 0x%08X, 0x%08X, 0x%08X) -> 0x%08X lr 0x%08X\n", name, r3, r4, r5, r6, ctx.r3.u32, lr);
+}
+
+PPC_FUNC(sub_8271E220) { TraceCall("mount sub_8271E220", ctx, base, __imp__sub_8271E220); }
+PPC_FUNC(sub_8271E380) { TraceCall("decide sub_8271E380", ctx, base, __imp__sub_8271E380); }
+PPC_FUNC(sub_8271D850) { TraceCall("sub_8271D850", ctx, base, __imp__sub_8271D850); }
