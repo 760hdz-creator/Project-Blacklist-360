@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <xinput.h>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // Writes a guest X_INPUT_STATE (packet number + XINPUT_GAMEPAD, big-endian) at addr.
@@ -40,7 +41,28 @@ struct AutoPress
     uint32_t frames;  // frames held
     int axis;         // -1 none; 0-3 LX LY RX RY; 4-5 LT RT
     float value;      // axis value: sticks [-1, 1], triggers [0, 1]
+    int anchor = -1;  // -1: frame is absolute; else frame counts from when route wait <anchor> fired
 };
+// Route waits (event-driven routes): "wait:log:<text>" fires on the first runtime log line containing <text>
+// (case-sensitive, e.g. "wait:log:S_KOB_Global_00_strm.umd", "wait:log:[content] close SC6");
+// "wait:draws:<n>" fires on the first presented frame with at least <n> draws. Waits fire in order: each is
+// armed once the one before it has fired. Entries "+<frames>:<name>..." after a wait count from the frame
+// that wait fired (same syntax as "<frame>:..."); they never fire if their wait does not.
+struct RouteWait
+{
+    bool draws;       // true: draw-count threshold; false: log substring
+    std::string text; // log substring
+    uint32_t minDraws;
+};
+std::vector<AutoPress> ParseAutoPress(const char* text, std::vector<RouteWait>* waits);
+// Route state (one route per process): set the waits, feed events, read when a wait fired (-1: not yet).
+void RouteReset(const std::vector<RouteWait>& waits);
+bool RouteActive();
+void RouteFeedLog(const char* line, uint64_t frame);
+void RouteFeedDraws(uint32_t drawn, uint64_t frame);
+int64_t RouteFiredFrame(int anchor);
+// Parses SCDA_AUTOPRESS now (call at startup, after the log is open).
+void AutoPressInit();
 // "<frame>:<name>[=<value>][:<frames>],..." with buttons A B X Y START BACK UP DOWN LEFT RIGHT LB RB,
 // sticks LX LY RX RY (value required, [-1, 1]) and triggers LT RT ([0, 1]). Each entry is held for
 // <frames> frames (default kAutoPressFrames). Bad entries are skipped.

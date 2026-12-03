@@ -6,6 +6,13 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
 ## RESUME HERE (2026-12-02 ~7:15 PM): hub load OOM = Gear holds ~1 GB; workaround in test
+- EVENT ROUTES (boot85, 2026-12-02 ~10:30 PM): SCDA_AUTOPRESS entries "wait:log:<text>" (first RuntimeLog line
+  containing text, case-sensitive) / "wait:draws:<n>" (presented frame with >= n draws), then "+<frames>:<btn>"
+  relative to the wait; waits fire in order, "[route] wait N fired at frame F" in the log. Parsed at startup
+  (AutoPressInit) so boot lines count. scratch/route_m1_ev.txt = 850:A, wait save read, +600:A, wait draws 1500,
+  +90:START: in Benghazi at frame 1569, paused by 3500. scda_tests builds again (stubs for GuestAllocVirtualLow/
+  GuestAllocTag*, XamUserWriteProfileSettings decl) and takes a name filter: scratch/build_tests.bat autopress.
+  OPEN: the full scda_tests run crashes (segfault) in the test after guest_heap_reuses_and_coalesces_freed_ranges.
 - DISC 2 FIXED (boot84, 2026-12-02 ~9:15 PM): the "hang" in disc-2 maps was a crash (watchdog dumps hid it):
   UGameEngine::vf155 (sub_8280A100) null file reader after the file manager's vtable+16 open (object 0x83F3FFBC,
   global 0x83E9776C). The file manager only opens files listed in _dvd.layout (the game's file table), and the

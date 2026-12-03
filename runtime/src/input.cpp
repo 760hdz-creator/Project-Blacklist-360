@@ -83,7 +83,69 @@ bool StickIdle(int16_t x, int16_t y, int deadzone)
     return int64_t(x) * x + int64_t(y) * y <= int64_t(deadzone) * deadzone;
 }
 
+// Route waits: armed in order; g_routeFired[i] = frame wait i fired, -1 before.
+static std::mutex g_routeMutex;
+static std::vector<RouteWait> g_routeWaits;
+static std::vector<int64_t> g_routeFired;
+static std::atomic<size_t> g_routeNext{ 0 };
+static std::atomic<bool> g_routeActive{ false };
+
+void RouteReset(const std::vector<RouteWait>& waits)
+{
+    std::lock_guard lock(g_routeMutex);
+    g_routeWaits = waits;
+    g_routeFired.assign(waits.size(), -1);
+    g_routeNext = 0;
+    g_routeActive = !waits.empty();
+}
+
+bool RouteActive() { return g_routeActive; }
+
+void RouteFeedLog(const char* line, uint64_t frame)
+{
+    if (!g_routeActive || strncmp(line, "[route]", 7) == 0)
+        return;
+    std::unique_lock lock(g_routeMutex);
+    size_t i = g_routeNext;
+    if (i >= g_routeWaits.size() || g_routeWaits[i].draws || !strstr(line, g_routeWaits[i].text.c_str()))
+        return;
+    std::string why = "log: " + g_routeWaits[i].text;
+    g_routeFired[i] = int64_t(frame);
+    g_routeNext = i + 1;
+    if (i + 1 == g_routeWaits.size())
+        g_routeActive = false;
+    lock.unlock(); // RuntimeLog feeds the route again
+    RuntimeLog("[route] wait %zu fired at frame %llu (%s)\n", i, (unsigned long long)frame, why.c_str());
+}
+
+void RouteFeedDraws(uint32_t drawn, uint64_t frame)
+{
+    if (!g_routeActive)
+        return;
+    std::unique_lock lock(g_routeMutex);
+    size_t i = g_routeNext;
+    if (i >= g_routeWaits.size() || !g_routeWaits[i].draws || drawn < g_routeWaits[i].minDraws)
+        return;
+    g_routeFired[i] = int64_t(frame);
+    g_routeNext = i + 1;
+    if (i + 1 == g_routeWaits.size())
+        g_routeActive = false;
+    lock.unlock();
+    RuntimeLog("[route] wait %zu fired at frame %llu (draws %u)\n", i, (unsigned long long)frame, drawn);
+}
+
+int64_t RouteFiredFrame(int anchor)
+{
+    std::lock_guard lock(g_routeMutex);
+    return anchor >= 0 && size_t(anchor) < g_routeFired.size() ? g_routeFired[anchor] : -1;
+}
+
 std::vector<AutoPress> ParseAutoPress(const char* text)
+{
+    return ParseAutoPress(text, nullptr);
+}
+
+std::vector<AutoPress> ParseAutoPress(const char* text, std::vector<RouteWait>* waits)
 {
     static const struct { const char* name; uint16_t button; } kNames[] = {
         { "A", XINPUT_GAMEPAD_A }, { "B", XINPUT_GAMEPAD_B }, { "X", XINPUT_GAMEPAD_X }, { "Y", XINPUT_GAMEPAD_Y },
@@ -101,6 +163,25 @@ std::vector<AutoPress> ParseAutoPress(const char* text)
             end = s.size();
         std::string item = s.substr(pos, end - pos);
         pos = end + 1;
+        item.erase(0, item.find_first_not_of(' '));
+        if (item.compare(0, 5, "wait:") == 0)
+        {
+            if (!waits)
+                continue;
+            if (item.compare(5, 4, "log:") == 0 && item.size() > 9)
+                waits->push_back({ false, item.substr(9), 0 });
+            else if (item.compare(5, 6, "draws:") == 0 && atoi(item.c_str() + 11) > 0)
+                waits->push_back({ true, "", uint32_t(atoi(item.c_str() + 11)) });
+            continue;
+        }
+        int anchor = -1;
+        if (item[0] == '+')
+        {
+            if (!waits || waits->empty())
+                continue;
+            anchor = int(waits->size()) - 1;
+            item.erase(0, 1);
+        }
         size_t colon = item.find(':');
         if (colon == std::string::npos)
             continue;
@@ -119,7 +200,7 @@ std::vector<AutoPress> ParseAutoPress(const char* text)
             continue;
         for (auto& n : kNames)
             if (name == n.name)
-                out.push_back({ uint32_t(frame), n.button, uint32_t(frames), -1, 0 });
+                out.push_back({ uint32_t(frame), n.button, uint32_t(frames), -1, 0, anchor });
         static const char* const kAxes[] = { "LX", "LY", "RX", "RY", "LT", "RT" };
         size_t eq = name.find('=');
         if (eq == std::string::npos)
@@ -128,7 +209,7 @@ std::vector<AutoPress> ParseAutoPress(const char* text)
         name.resize(eq);
         for (int a = 0; a < 6; a++)
             if (name == kAxes[a] && value >= (a < 4 ? -1.0f : 0.0f) && value <= 1.0f)
-                out.push_back({ uint32_t(frame), 0, uint32_t(frames), a, value });
+                out.push_back({ uint32_t(frame), 0, uint32_t(frames), a, value, anchor });
     }
     return out;
 }
@@ -137,7 +218,15 @@ void AutoPressApply(const std::vector<AutoPress>& script, uint32_t frame, XINPUT
 {
     for (auto& p : script)
     {
-        if (frame < p.frame || frame >= p.frame + p.frames)
+        uint64_t start = p.frame;
+        if (p.anchor >= 0)
+        {
+            int64_t fired = RouteFiredFrame(p.anchor);
+            if (fired < 0)
+                continue;
+            start += uint64_t(fired);
+        }
+        if (frame < start || frame >= start + p.frames)
             continue;
         g.wButtons |= p.buttons;
         int16_t stick = int16_t(std::lround(p.value * 32767.0f));
@@ -193,16 +282,10 @@ static bool GameWindowFocused()
     return pid == GetCurrentProcessId();
 }
 
-// XamInputGetState(UserIndex, Flags, X_INPUT_STATE*)
-SCDA_IMPORT(XamInputGetState)
+// SCDA_AUTOPRESS=<script> or @<file> holding the script (long soak scripts). Parsed once, at AutoPressInit
+// (startup, so route waits see the boot's log lines) or the first input poll.
+static const std::vector<AutoPress>& AutoPressScript()
 {
-    uint32_t user = ctx.r3.u32, out = ctx.r5.u32;
-    if ((user != 0 && user != 0xFF) || !out)
-    {
-        ctx.r3.u64 = kErrorDeviceNotConnected;
-        return;
-    }
-    // SCDA_AUTOPRESS=<script> or @<file> holding the script (long soak scripts).
     static const std::vector<AutoPress> script = []
     {
         const char* env = getenv("SCDA_AUTOPRESS");
@@ -219,10 +302,37 @@ SCDA_IMPORT(XamInputGetState)
             for (auto& c : text)
                 if (c == '\n' || c == '\r')
                     c = ',';
-            return ParseAutoPress(text.c_str());
+            std::vector<RouteWait> waits;
+            auto out = ParseAutoPress(text.c_str(), &waits);
+            RouteReset(waits);
+            return out;
         }
-        return ParseAutoPress(env);
+        std::vector<RouteWait> waits;
+        auto out = ParseAutoPress(env, &waits);
+        RouteReset(waits);
+        return out;
     }();
+    return script;
+}
+
+void AutoPressInit()
+{
+    const size_t presses = AutoPressScript().size();
+    std::lock_guard lock(g_routeMutex);
+    if (presses || !g_routeWaits.empty())
+        RuntimeLog("[route] %zu presses, %zu waits\n", presses, g_routeWaits.size());
+}
+
+// XamInputGetState(UserIndex, Flags, X_INPUT_STATE*)
+SCDA_IMPORT(XamInputGetState)
+{
+    uint32_t user = ctx.r3.u32, out = ctx.r5.u32;
+    if ((user != 0 && user != 0xFF) || !out)
+    {
+        ctx.r3.u64 = kErrorDeviceNotConnected;
+        return;
+    }
+    const std::vector<AutoPress>& script = AutoPressScript();
     static const InputSettings mouse = LoadInputSettings(SettingsPath());
     XINPUT_GAMEPAD g{};
     PadKind kind = PadKind::None;

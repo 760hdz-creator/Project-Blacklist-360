@@ -18,6 +18,7 @@
 #include <gpu/draw_state.h>
 #include <gpu/frame_queue.h>
 #include <guest_heap.h>
+#include <input.h>
 #include <host_window.h>
 #include <image_loader.h>
 #include <module.h>
@@ -41,8 +42,27 @@ static FILE* g_log;
 void RuntimeLog(const char* fmt, ...)
 {
     static std::mutex m;
-    std::lock_guard lock(m);
     va_list args;
+    // A route waiting on a log line (SCDA_AUTOPRESS "wait:log:"): format once and match after the write.
+    if (RouteActive())
+    {
+        char line[1024];
+        va_start(args, fmt);
+        vsnprintf(line, sizeof(line), fmt, args);
+        va_end(args);
+        {
+            std::lock_guard lock(m);
+            fputs(line, stderr);
+            if (g_log)
+            {
+                fputs(line, g_log);
+                fflush(g_log);
+            }
+        }
+        RouteFeedLog(line, Frames().FramesEnded());
+        return;
+    }
+    std::lock_guard lock(m);
     va_start(args, fmt);
     vfprintf(stderr, fmt, args);
     va_end(args);
@@ -444,6 +464,7 @@ int main(int argc, char** argv)
     g_contentDir = (localAppData ? std::string(localAppData) + "\\BlacklistRecomp" : std::string(exeDir)) + "\\content";
     g_profileDir = (localAppData ? std::string(localAppData) + "\\BlacklistRecomp" : std::string(exeDir)) + "\\profile";
     g_log = fopen((std::string(exeDir) + "\\scda.log").c_str(), "w");
+    AutoPressInit(); // route waits must see the boot's log lines
     AddVectoredExceptionHandler(1, CrashHandler);
 
     if (!InitMemory())

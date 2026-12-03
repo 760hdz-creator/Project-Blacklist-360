@@ -10,6 +10,8 @@
 #include <runtime.h>
 
 extern std::string g_profileDir;
+// Defined in xam.cpp; Blacklist's XEX does not import it, so the generated headers do not declare it.
+PPC_EXTERN_FUNC(__imp__XamUserWriteProfileSettings);
 
 static void FreshProfileDir()
 {
@@ -118,6 +120,52 @@ TEST(autopress_script_holds_sticks_and_triggers)
     CHECK_EQ(g.sThumbLY, int16_t(0));
     CHECK_EQ(AutoPressButtons(script, 219), uint16_t(XINPUT_GAMEPAD_A));
     CHECK_EQ(AutoPressButtons(script, 220), uint16_t(0));
+}
+
+// Route waits: "wait:log:<text>" / "wait:draws:<n>" fire in order; "+<frames>:<name>" counts from its wait.
+TEST(autopress_route_waits_anchor_presses)
+{
+    std::vector<RouteWait> waits;
+    auto script = ParseAutoPress("850:A, wait:log:S_KOB_Global_00_strm.umd,+100:B,+200:LY=1:30,wait:draws:1500,+5:START,"
+                                 "+1:nope", &waits);
+    CHECK_EQ(waits.size(), size_t(2));
+    CHECK(!waits[0].draws);
+    CHECK(waits[0].text == "S_KOB_Global_00_strm.umd");
+    CHECK(waits[1].draws);
+    CHECK_EQ(waits[1].minDraws, 1500u);
+    CHECK_EQ(script.size(), size_t(4));
+    CHECK_EQ(script[1].anchor, 0);
+    CHECK_EQ(script[3].anchor, 1);
+    RouteReset(waits);
+    CHECK(RouteActive());
+    CHECK_EQ(AutoPressButtons(script, 850), uint16_t(XINPUT_GAMEPAD_A));
+    CHECK_EQ(AutoPressButtons(script, 100), uint16_t(0));
+    RouteFeedDraws(2000, 900);                   // wait 1 is not armed before wait 0
+    CHECK_EQ(RouteFiredFrame(1), int64_t(-1));
+    RouteFeedLog("[fs] open d:\\Default\\UMDs\\S_AFB_Global_00_strm.umd -> 0x1\n", 1000);
+    CHECK_EQ(RouteFiredFrame(0), int64_t(-1));
+    RouteFeedLog("[fs] open d:\\Default\\UMDs\\S_KOB_Global_00_strm.umd -> 0x2\n", 5000);
+    CHECK_EQ(RouteFiredFrame(0), int64_t(5000));
+    CHECK_EQ(AutoPressButtons(script, 5099), uint16_t(0));
+    CHECK_EQ(AutoPressButtons(script, 5100), uint16_t(XINPUT_GAMEPAD_B));
+    XINPUT_GAMEPAD g{};
+    AutoPressApply(script, 5210, g);
+    CHECK_EQ(g.sThumbLY, int16_t(32767));
+    RouteFeedDraws(1499, 6000);
+    CHECK_EQ(RouteFiredFrame(1), int64_t(-1));
+    RouteFeedDraws(1500, 6100);
+    CHECK_EQ(RouteFiredFrame(1), int64_t(6100));
+    CHECK(!RouteActive());
+    CHECK_EQ(AutoPressButtons(script, 6105), uint16_t(XINPUT_GAMEPAD_START));
+    RouteReset({});
+}
+
+// "+<frames>" with no wait before it is skipped; plain parsing ignores waits.
+TEST(autopress_route_relative_without_wait_skipped)
+{
+    std::vector<RouteWait> waits;
+    CHECK_EQ(ParseAutoPress("+10:A,20:B", &waits).size(), size_t(1));
+    CHECK_EQ(ParseAutoPress("wait:log:x,+10:A,20:B").size(), size_t(1));
 }
 
 // One local profile, signed in, in slot 0.

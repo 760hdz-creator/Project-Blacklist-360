@@ -351,6 +351,7 @@ static void RenderThread(DisplaySettings s)
         if (frame.partial)
             continue;
         busyFrames++;
+        RouteFeedDraws(renderer.LastDrawn(), Frames().FramesEnded()); // SCDA_AUTOPRESS "wait:draws:<n>"
         static uint64_t presents = 0;
         static const ULONGLONG startTick = GetTickCount64();
         presents++;

@@ -132,6 +132,10 @@ Insurgent Stronghold (drone sniper section) and Detention Facility, a disc 2 mis
 
 - `SCDA_DUMP_FRAME=<n,...>` and `SCDA_DUMP_BACKBUFFER=1`: save those frames as images.
 - `SCDA_AUTOPRESS="<frame>:<button>,..."`: press controller buttons at given frames (test routes).
+  Routes can also wait for events: `wait:log:<text>` waits for a runtime log line containing the text (a file
+  open, a save read), `wait:draws:<n>` for a frame with at least n draws (a level is on screen); `+<frames>:<button>`
+  then presses that many frames after the wait fired. Example: `850:A,wait:log:SC6:\sc6_save.sav,+600:A`.
+  `@<file>` reads the route from a file, one entry per line.
 - `SCDA_TRACE_FRAME=<n>`: log every draw and copy of one frame. `SCDA_PIXEL_WATCH=<frame>,<x>,<y>`: log every
   draw that changes one pixel (add `SCDA_PIXEL_WATCH_DEPTH=1` for its depth).
 - Tracy profiler zones (`-DBL_TRACY=ON`), see `docs/PERF.md`.
