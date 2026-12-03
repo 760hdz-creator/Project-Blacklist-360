@@ -2077,6 +2077,15 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
         static const bool no3D = getenv("SCDA_NO_TEX3D") != nullptr;
         if (trace3D && t.dimension == 2 && seen3D.insert(t.physical).second)
             RuntimeLog("[tex3d] %08X fmt %u %ux%ux%u tiled %d%s\n", t.physical, t.format, t.width, t.height, t.depth, t.tiled, no3D ? " (not bound)" : "");
+        if (TraceResolveFrame(m_presented))
+        {
+            auto hit = r.resolved.find(t.physical);
+            RuntimeLog("[rtrace] draw %u slot %u fetch %08X fmt %u %ux%ux%u dim %u st %d tiled %d resolve %ux%u fmt %u\n", m_lastDrawn + m_lastSkipped, slot, t.physical,
+                t.format, t.width, t.height, t.depth, t.dimension, t.stacked, t.tiled, hit != r.resolved.end() ? hit->second.width : 0, hit != r.resolved.end() ? hit->second.height : 0,
+                hit != r.resolved.end() ? hit->second.destFormat : 0);
+            uint32_t fw[6]; for (uint32_t k = 0; k < 6; k++) fw[k] = regs[kRegFetchConstants + slot * 6 + k];
+            RuntimeLog("[rtrace]   fetch words %08X %08X %08X %08X %08X %08X\n", fw[0], fw[1], fw[2], fw[3], fw[4], fw[5]);
+        }
         if (t.dimension == 2 && !no3D)
         {
             volumeSrvs[slot] = VolumeView(m_device, r, regs, slot, t, m_presented);
@@ -2086,13 +2095,6 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
         {
             cubeSrvs[slot] = CubeView(m_device, m_context, r, regs, slot, t, m_presented);
             continue;
-        }
-        if (TraceResolveFrame(m_presented))
-        {
-            auto hit = r.resolved.find(t.physical);
-            RuntimeLog("[rtrace] draw %u slot %u fetch %08X fmt %u %ux%ux%u dim %u st %d tiled %d resolve %ux%u fmt %u\n", m_lastDrawn + m_lastSkipped, slot, t.physical,
-                t.format, t.width, t.height, t.depth, t.dimension, t.stacked, t.tiled, hit != r.resolved.end() ? hit->second.width : 0, hit != r.resolved.end() ? hit->second.height : 0,
-                hit != r.resolved.end() ? hit->second.destFormat : 0);
         }
         // A depth-source resolve's destination fetched as k_24_8 / k_24_8_FLOAT: the depth pyramid
         // (ExecuteResolve), by format first (the same address can hold a colour resolve of another format).
