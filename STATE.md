@@ -6,6 +6,13 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
 ## RESUME HERE (2026-12-02 ~7:15 PM): hub load OOM = Gear holds ~1 GB; workaround in test
+- DISC 2 RULED OUT (boot77, 2026-12-02 evening): assets/game_d1 = hardlinks to assets/game minus the 419
+  disc-2-only files and Content/ (scratch/make_game_d1.py, run scratch/ab_run.sh N DIR, route scratch/route_ab.txt
+  = route74 up to launch). Gear live: 483 MB at 400 s (boot74 both discs 571), 998 MB in mission 1 (boot74 950);
+  title 1212 MB in mission (boot74 1183): same, inside the run-to-run noise. Proof: boot74 opened 154 distinct
+  files through d:/GAME:, none of them disc-2-only; the HD-pack STFS in Content/ is never enumerated (0 items).
+  So the ~700 MB prologue / ~1 GB mission Gear use is not disc 2 / HD textures. Next memory lead: prologue not
+  unloaded at the hub change, or GPU-deferred frees held (see below).
 - CORRECTION: the MM-stats fix did NOT fix the hub: boot57 passed, boot58/59 OOM (same build). README + card
   corrected (a84dc5c): "Paladin load runs out of memory in 2 of 3 runs".
 - Gear campaign-load burst varies per run (379/474/646/725 MB): timing-driven. Gear frees ~nothing across the
