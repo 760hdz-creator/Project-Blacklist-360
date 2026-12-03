@@ -17,6 +17,19 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   SCDA_TITLE_MEM_MB=512: prologue -> Paladin -> mission 1 at frame 53000, peak guest title 386 MB, 0 budget
   refusals, 0 "main heap full" fallbacks, 0 fatals. The low-heap fallback (681dfb3) never fires now; it can be
   removed later. Same stub likely in the shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime): check.
+- HD TEXTURE PACK (2026-12-03 ~1:30 AM, boot95-98, PARTIAL): tools/stfs/tu_extract.exe now also extracts
+  content packages (type 2) + <name>.header (XCONTENT_DATA, display name from STFS 0x411). Extracted the disc 2
+  pack to assets/game/content_packages/00000002/EE6AD050002B5EEB981B7E5A0F7F7B6F90F85B8855 (45 HD streams
+  Default\UMDs\*.asstrm, 3 GB; run by hand, disc_merge.py does not do it yet). content.cpp lists/opens
+  <game>\content_packages read-only (42-char names allowed). Result: the probe sub_8296E338 enumerates type 2,
+  mounts SC6DLC, finds \Default\UMDs\S_AFB_Global_00_strm_m.asstrm and registers the package (singleton
+  [0x83F990FC] vtable 0x820744C8 +228 sub_8280C848 stores name at 0x840174C8, device at 0x840174C0). But the
+  game still loads .ass: the file manager (0x83F3FFBC, open sub_8250C5C0) redirects ".asstrm" names to its
+  package root this+312/316, which stays empty (SCDA_TRACE_FILEMGR=1: "UMDs\Blacklist.asstrm ... package root
+  length 0"). The root is set by the HDD-install manager: sub_8271E220 / sub_8271E380 (fn tables 0x8205DFA0,
+  0x82403B10) re-enumerate type 2, find the registered pack (sub_8271DBC0) and XamContentCreate it as root
+  "HDD_INSTALL", gated by install-state checks (singleton vt+316 == 2, vt+312, this vt+28). NEXT: find which
+  check fails (log sub_8271E380 calls/returns), likely an install-state / XamContentGetDeviceState answer.
 - HOST CRASH 2026-12-02 ~10:30 PM was vjoy.sys 2.1.9 (BSOD 0x3B, also 11/14), hit through SDL_Init opening HID
   devices during a test run. vJoy disabled on the host; SCDA_AUTOPRESS runs no longer start SDL (4ee782f).
 - GEARTRACK (boot89-91, 2026-12-02 ~11 PM): SCDA_GEARTRACK=1 hooks the Gear manager (object 0x841027C0, vtable

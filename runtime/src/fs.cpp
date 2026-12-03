@@ -523,6 +523,10 @@ SCDA_IMPORT(NtQueryDirectoryFile)
             } while (FindNextFileA(find, &fd));
             FindClose(find);
         }
+        static int scansLogged = 0;
+        if (scansLogged++ < 40)
+            RuntimeLog("[fs] list %s\\%s -> %zu entries%s%s\n", dir.c_str(), mask.c_str(), s.entries.size(),
+                s.entries.empty() ? "" : ", first ", s.entries.empty() ? "" : s.entries[0].cFileName);
         scan = g_scans.insert_or_assign(handle, std::move(s)).first;
         if (scan->second.entries.empty())
         {

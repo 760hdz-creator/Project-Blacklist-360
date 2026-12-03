@@ -5,6 +5,7 @@
 // XCONTENT_DATA: DeviceID @0, ContentType @4, wchar DisplayName[128] @8 (BE), char FileName[42]
 // @0x108; 0x134 bytes. XDEVICE_DATA: DeviceID @0, DeviceType @4, u64 total @8, u64 free @0x10,
 // wchar Name[27] @0x18; 0x50 bytes.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -47,6 +48,17 @@ static fs::path TypeDir(uint32_t type)
     return fs::path(g_contentDir) / hex;
 }
 
+// Read-only content packages shipped with the game (the disc 2 HD Texture Pack, STFS type 2), extracted by
+// tools/stfs/tu_extract.exe to <game>\content_packages\<type 8-hex>\<package name> + <package name>.header.
+// Listed and opened like hard-drive content; never created, overwritten or deleted.
+extern std::string g_gameDir;
+static fs::path PackageTypeDir(uint32_t type)
+{
+    char hex[9];
+    snprintf(hex, sizeof(hex), "%08X", type);
+    return fs::path(g_gameDir) / "content_packages" / hex;
+}
+
 // FileName must be a plain folder name: no separators, wildcards or dot names.
 static bool ContentFileName(uint32_t data, std::string& name)
 {
@@ -71,6 +83,14 @@ static uint32_t CreateContent(const std::string& root, uint32_t data, uint32_t m
     const fs::path dir = TypeDir(GuestLoad32(data + 4)), item = dir / name;
     std::error_code ec;
     const bool exists = fs::is_directory(item, ec);
+    // A shipped package (not in the user's content folder) opens read-only in place.
+    if (const fs::path package = PackageTypeDir(GuestLoad32(data + 4)) / name;
+        !exists && (mode == 3 || mode == 4) && fs::is_directory(package, ec))
+    {
+        FsMountRoot(root, package.string());
+        disposition = 2; // XCONTENT_EXISTING
+        return kErrorSuccess;
+    }
     if (mode == 1 && exists)
         return kErrorAlreadyExists;
     if ((mode == 3 || mode == 5) && !exists)
@@ -159,14 +179,18 @@ SCDA_IMPORT(XamContentCreateEnumerator)
     const uint32_t device = ctx.r4.u32, type = ctx.r5.u32, maxItems = ctx.r7.u32;
     std::vector<uint8_t> items;
     std::error_code ec;
+    std::vector<std::string> seen;
     if (device == 0 || device == kDeviceHdd)
-        for (const auto& entry : fs::directory_iterator(TypeDir(type), ec))
+        for (const fs::path& typeDir : { TypeDir(type), PackageTypeDir(type) }) // user items win over packages
+        for (const auto& entry : fs::directory_iterator(typeDir, ec))
         {
             if (!entry.is_directory(ec))
                 continue;
             const std::string name = entry.path().filename().string();
-            if (name.size() >= kFileNameMax)
+            // Package names fill the whole 42-byte field (no terminator).
+            if (name.size() > kFileNameMax || std::find(seen.begin(), seen.end(), name) != seen.end())
                 continue;
+            seen.push_back(name);
             uint8_t record[kContentDataSize] = {};
             if (FILE* f = fopen((entry.path().parent_path() / (name + ".header")).string().c_str(), "rb"))
             {

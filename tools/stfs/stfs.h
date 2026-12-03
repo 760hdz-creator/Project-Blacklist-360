@@ -28,6 +28,8 @@ public:
     uint32_t MediaId() const { return m_mediaId; }
     uint32_t ContentType() const { return m_contentType; }
     uint32_t FileTableBlocks() const { return m_fileTableBlocks; }
+    // 0x100 bytes: the first display name, big-endian UTF-16 (as XCONTENT_DATA DisplayName).
+    const std::vector<uint8_t>& DisplayName() const { return m_displayName; }
     const std::vector<StfsEntry>& Entries() const { return m_entries; }
     bool Read(const StfsEntry& e, std::vector<uint8_t>& out, std::string* error) const;
 
@@ -38,5 +40,6 @@ private:
 
     FILE* m_file = nullptr;
     uint32_t m_titleId = 0, m_mediaId = 0, m_contentType = 0, m_fileTableBlocks = 0;
+    std::vector<uint8_t> m_displayName;
     std::vector<StfsEntry> m_entries;
 };

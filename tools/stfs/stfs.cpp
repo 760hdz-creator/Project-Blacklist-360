@@ -67,6 +67,10 @@ bool StfsPackage::Open(const std::filesystem::path& file, std::string* error)
     m_contentType = Be32(h + 0x344);
     m_mediaId = Be32(h + 0x354);
     m_titleId = Be32(h + 0x360);
+    // Display name (first locale): 128 big-endian UTF-16 units at 0x411.
+    m_displayName.assign(0x100, 0);
+    if (fseek(m_file, 0x411, SEEK_SET) || fread(m_displayName.data(), 1, 0x100, m_file) != 0x100)
+        return fail("file too small for an STFS display name");
     // Packages whose header rounds to 0xB000 keep one copy of each hash table. The two-copy
     // layout picks the active copy from the level above; not supported until a package needs it.
     if (((headerSize + 0xFFF) & 0xF000) != 0xB000)

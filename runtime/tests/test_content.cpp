@@ -171,3 +171,47 @@ TEST(content_device_is_one_hard_drive)
     __imp__XamContentGetDeviceState(st, g_base);
     CHECK_EQ(st.r3.u32, 0u);
 }
+
+// Shipped packages (the disc 2 HD Texture Pack, type 2) under <game>\content_packages: listed with their header
+// and full 42-character name, opened read-only in place; never created there.
+TEST(content_packages_are_listed_and_opened_in_place)
+{
+    TestGuestBase();
+    FreshContentDir();
+    extern std::string g_gameDir;
+    const std::string savedGameDir = g_gameDir;
+    const auto game = std::filesystem::temp_directory_path() / "scda content game (test)";
+    std::error_code ec;
+    std::filesystem::remove_all(game, ec);
+    const std::string name = "EE6AD050002B5EEB981B7E5A0F7F7B6F90F85B8855"; // 42 characters
+    const auto typeDir = game / "content_packages" / "00000002";
+    std::filesystem::create_directories(typeDir / name);
+    uint8_t header[0x134] = {};
+    header[3] = 1, header[7] = 2, header[9] = 'H', header[11] = 'D';
+    if (FILE* f = fopen((typeDir / (name + ".header")).string().c_str(), "wb"))
+    {
+        fwrite(header, 1, sizeof(header), f);
+        fclose(f);
+    }
+    g_gameDir = game.string();
+
+    PPCContext ctx{};
+    ctx.r5.u64 = 2; ctx.r7.u64 = 4; ctx.r8.u64 = kOut + 8; ctx.r9.u64 = kOut + 12;
+    __imp__XamContentCreateEnumerator(ctx, g_base);
+    CHECK_EQ(ctx.r3.u32, 0u);
+    PPCContext e{};
+    e.r3.u64 = GuestLoad32(kOut + 12); e.r5.u64 = kBuffer; e.r6.u64 = 0x134 * 4; e.r7.u64 = kOut + 16;
+    __imp__XamEnumerate(e, g_base);
+    CHECK_EQ(e.r3.u32, 0u);
+    CHECK_EQ(GuestLoad32(kOut + 16), 1u);
+    CHECK_EQ(GuestLoad32(kBuffer + 4), 2u);
+    CHECK_EQ(GuestLoad16(kBuffer + 8), uint16_t('H'));
+    CHECK_EQ(std::string((const char*)GuestPtr(kBuffer + 0x108), 42), name);
+
+    memcpy(GuestPtr(kData), GuestPtr(kBuffer), 0x134); // the enumerated record, as the game passes it back
+    CHECK_EQ(CreateContent("SC6DLC", kData, 3), 0u);    // OPEN_EXISTING
+    CHECK_EQ(GuestLoad32(kOut), 2u);                    // XCONTENT_EXISTING
+    CloseContent("SC6DLC");
+    CHECK(!std::filesystem::exists(std::filesystem::path(g_contentDir) / "00000002" / name));
+    g_gameDir = savedGameDir;
+}
