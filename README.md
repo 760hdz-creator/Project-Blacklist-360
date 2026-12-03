@@ -52,13 +52,17 @@ What works today:
 - **Both discs work.** They are merged into one game folder, so no disc swap is ever needed. Missions from disc
   2 load too: Detention Facility (tested from a save) plays its intro and Sam escorts the prisoner.
   Insurgent Stronghold (disc 1) also loads.
+- **Every story mission loads into gameplay.** Each of the 13 story maps (both discs) was started from a save
+  and ran for about five minutes: intro scenes play, then Sam is in the level with the HUD, and enemies react.
+  No crash, and memory stayed under 400 MB in all of them.
 - **The HD Texture Pack on disc 2 is used.** `tools/disc_merge.py` unpacks it, and the game streams its sharper
   textures in place of the standard ones (set `SCDA_NO_HDPACK_MOUNT=1` to play without it).
 
 What doesn't work yet:
 
-- Playing through the first mission has only just started: Sam walks through the Benghazi market, into the
-  square and down the stairs without problems; the rest of the mission is untested.
+- Missions are tested only near their start: Sam walks through the Benghazi market, into the square and down
+  the stairs without problems, and every other mission was checked for its first few minutes. Nothing has
+  been played to the end yet.
 - Speed still needs work (about 70 round trips between the game and the graphics side every frame).
 
 ### What it looks like
@@ -91,11 +95,18 @@ Insurgent Stronghold (drone sniper section) and Detention Facility, a disc 2 mis
 
 ![Detention Facility, Sam escorting the prisoner](docs/screens/disc2_detention.jpg)
 
+Ten more story missions, each about five minutes after loading from a save:
+
+![Ten story missions in game](docs/screens/all_missions.jpg)
+
 The same frame in Benghazi with the standard textures (left) and the HD Texture Pack (right):
 
 ![Standard textures and HD Texture Pack](docs/screens/hd_texture_pack.jpg)
 
 ### Recent progress (2026-12-01 to 12-03)
+
+- **All story missions load.** A test sweep started each mission map from a save (`tools/save_map.py`); all
+  of them reach gameplay without a crash.
 
 - **HD Texture Pack.** Disc 2 carries it as a content package. The game finds it, but only switches its texture
   streams to it after an "install" step that never runs when the two discs are merged. The runtime now

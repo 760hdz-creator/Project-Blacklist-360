@@ -1,4 +1,4 @@
-# Project Blacklist 360 - STATE
+﻿# Project Blacklist 360 - STATE
 
 Tom Clancy's Splinter Cell: Blacklist (Xbox 360) static recomp to native Windows x64. Started 2026-12-01.
 Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.md top block says how to resume).
@@ -6,7 +6,12 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
 ## RESUME HERE (2026-12-03): HD TEXTURE PACK MOUNTS; memory root cause fixed (NtQueryVirtualMemory)
-- NEXT: breadth: walk mission 1 further / other missions from saves (tools/save_map.py), speed (~70 GPU round
+- MAP SWEEP (boot110-119, 2026-12-03 1:10-2:20 AM, scratch/sweep_maps.sh, HD pack on by default): S_AFB S_AIR
+  S_BLO S_CHE S_CON S_DET S_FRE S_FUE S_NOU S_PAL from scratch/saves/map_* (route_m1.txt, 420 s, dumps
+  3000/6000/9000): ALL reach gameplay with HUD, 0 fatals, guest title 327-386 MB (out/sweep110_*.png,
+  docs/screens/all_missions.jpg). With S_KOB/S_BAD/S_QOD earlier: all 13 story maps load. Frames 3000->9000
+  take 100-300 s (S_BLO slowest, ~20 fps; cutscene-heavy ones capped at 30).
+- NEXT: breadth: walk missions further, speed (~70 GPU round
   trips per frame), remove the unused low-heap fallback (681dfb3), port the NtQueryVirtualMemory fix to the
   shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime).
 - FIX (boot93): Gear's allocator is dlmalloc (malloc_state at allocator+44; malloc sub_824CEB40, free sub_824CF028).
