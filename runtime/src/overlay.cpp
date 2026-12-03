@@ -87,6 +87,7 @@ void Apply(const DisplaySettings& s)
     g_renderer->SetCleanGoggles(s.cleanGoggles);
     g_renderer->SetGamma(float(s.gamma) / 100.0f);
     g_renderer->SetDrawBackFaces(s.drawBackFaces);
+    g_renderer->SetUltrawide(s.ultrawide);
     g_renderer->SetHdr({ s.hdr, float(s.hdrPeakNits), float(s.hdrPaperWhiteNits) });
     SetFovOverride(float(s.fov));
 }
@@ -110,6 +111,8 @@ void Save(const DisplaySettings& before, const DisplaySettings& after)
         save("CleanGoggles", after.cleanGoggles ? "1" : "0");
     if (before.fov != after.fov)
         save("FOV", std::to_string(after.fov));
+    if (before.ultrawide != after.ultrawide)
+        save("Ultrawide", after.ultrawide ? "1" : "0");
     if (before.drawBackFaces != after.drawBackFaces)
         save("DrawBackFaces", after.drawBackFaces ? "1" : "0");
     if (before.antiAliasing != after.antiAliasing)
@@ -176,7 +179,10 @@ void DisplayTab(DisplaySettings& s)
     int fov = int(s.fov);
     if (ImGui::SliderInt("Field of view", &fov, 60, 110, fov == 75 ? "%d (default)" : "%d"))
         s.fov = uint32_t(fov);
-    Hint("Camera field of view in degrees; 75 is the game's own. Zoom (binoculars, sniper, cameras) keeps its own value.");
+    Hint("Horizontal field of view of the player camera in degrees; 75 is the game's own. Aiming and zoomed views keep their own value.");
+    ImGui::Checkbox("Ultrawide", &s.ultrawide);
+    Hint("In a window wider than 16:9, shows more of the scene at the sides instead of black bars. "
+         "The HUD and menus are stretched to the window.");
     ImGui::Checkbox("Clean goggles", &s.cleanGoggles);
     Hint("Night, thermal and EMF vision without the scanlines and noise.");
     const bool hdrDisplay = g_renderer->HdrDisplay();

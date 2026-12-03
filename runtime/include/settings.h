@@ -22,6 +22,9 @@ struct DisplaySettings
     bool drawBackFaces = false;
     // Field of view in degrees ([Display] FOV=60..110). 75 is the game's own (nothing is changed).
     uint32_t fov = 75;
+    // [Display] Ultrawide=1 (off by default): in a window wider than 16:9 the view widens (Hor+) instead of
+    // the 16:9 picture with bars at the sides. The HUD and menus are stretched to the window.
+    bool ultrawide = false;
     // Post-processing on the presented frame (F1 menu, Graphics). Defaults leave the image as the
     // console made it. The game's own 4x MSAA is always on.
     enum AntiAliasing { AaOff, AaFxaa, AaSmaa } antiAliasing = AaOff; // [Display] AntiAliasing=Off|FXAA|SMAA

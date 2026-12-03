@@ -126,6 +126,10 @@ static void WindowThread(DisplaySettings s)
     AdjustWindowRect(&frame, style, FALSE);
     auto [cw, ch] = WindowClientSize(uint32_t(work.right - work.left - (frame.right - frame.left)),
                                      uint32_t(work.bottom - work.top - (frame.bottom - frame.top)));
+    // SCDA_WINDOW_SIZE=<w>x<h>: client size of a windowed run (aspect tests, e.g. 1680x720 = 21:9).
+    if (const char* ws = getenv("SCDA_WINDOW_SIZE"); ws && s.mode == DisplaySettings::Windowed)
+        if (unsigned w = 0, h = 0; sscanf(ws, "%ux%u", &w, &h) == 2 && w >= 320 && h >= 180)
+            cw = w, ch = h;
     RECT r{ 0, 0, LONG(cw), LONG(ch) };
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
     if (s.mode != DisplaySettings::Windowed)

@@ -26,6 +26,7 @@
 #include <gpu_state.h>
 #include <runtime.h>
 #include <perf.h>
+#include <camera.h>
 
 namespace
 {
@@ -4325,7 +4326,7 @@ void D3D11Renderer::Blit(ID3D11ShaderResourceView* source)
     m_context->PSSetShaderResources(0, 1, &none);
     m_context->OMSetRenderTargets(1, &m_backBuffer, nullptr);
     r.bound = false; r.srvShadow = false;
-    D3D11_VIEWPORT vp{ 0, 0, float(m_width), float(m_height), 0, 1 };
+    const D3D11_VIEWPORT vp = PresentViewport();
     m_context->RSSetViewports(1, &vp);
     m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
@@ -4342,15 +4343,36 @@ void D3D11Renderer::Blit(ID3D11ShaderResourceView* source)
     m_context->PSSetShaderResources(0, 2, nones);
 }
 
-// One kPostPs pass of source into target (width x height).
-void D3D11Renderer::PostPass(ID3D11ShaderResourceView* source, ID3D11RenderTargetView* target, uint32_t width, uint32_t height, int mode, bool ramp)
+// Where the frame goes in the back buffer. The 360 scaler shows the frontbuffer at 16:9: the largest
+// 16:9 rect, centred (pillar/letterbox bars cleared), or the whole window when it is 16:9 within 1% or
+// Ultrawide (Hor+, camera_trace.cpp widens the FOV) is on. SCDA_STRETCH=1: always the whole window (old).
+// SCDA_ULTRAWIDE=1: ultrawide without the setting.
+D3D11_VIEWPORT D3D11Renderer::PresentViewport()
+{
+    static const bool stretch = getenv("SCDA_STRETCH") != nullptr;
+    static const bool ultrawideEnv = getenv("SCDA_ULTRAWIDE") != nullptr;
+    constexpr float kAspect = 16.0f / 9.0f;
+    const float w = float(m_width), h = float(m_height);
+    if (m_height)
+        CameraSetDisplayAspect(w / h, m_ultrawide || ultrawideEnv);
+    if (stretch || CameraHorPlusFactor() > 1.0f || !m_width || !m_height || std::abs(w / h / kAspect - 1.0f) < 0.01f)
+        return { 0, 0, w, h, 0, 1 };
+    const float vw = std::min(w, std::round(h * kAspect)), vh = std::min(h, std::round(w / kAspect));
+    const float black[4] = { 0, 0, 0, 1 };
+    m_context->ClearRenderTargetView(m_backBuffer, black);
+    return { std::floor((w - vw) / 2), std::floor((h - vh) / 2), vw, vh, 0, 1 };
+}
+
+// One kPostPs pass of source into target (width x height, or the place rect).
+void D3D11Renderer::PostPass(ID3D11ShaderResourceView* source, ID3D11RenderTargetView* target, uint32_t width, uint32_t height, int mode, bool ramp,
+    const D3D11_VIEWPORT* place)
 {
     DrawResources& r = *m_draw;
     ID3D11ShaderResourceView* nones[2] = {};
     m_context->PSSetShaderResources(0, 2, nones);
     m_context->OMSetRenderTargets(1, &target, nullptr);
     r.bound = false; r.srvShadow = false;
-    D3D11_VIEWPORT vp{ 0, 0, float(width), float(height), 0, 1 };
+    const D3D11_VIEWPORT vp = place ? *place : D3D11_VIEWPORT{ 0, 0, float(width), float(height), 0, 1 };
     m_context->RSSetViewports(1, &vp);
     m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_context->IASetInputLayout(nullptr);
@@ -4422,19 +4444,21 @@ void D3D11Renderer::BlitPost(ID3D11ShaderResourceView* source)
             PostPass(cur, t.rtv.Get(), t.width, t.height, 2, false);
             cur = t.srv.Get();
         }
-    int scaleMode = m_postFx.upscale && sd.Width && sd.Width < m_width ? 1 : 0;
+    const D3D11_VIEWPORT place = PresentViewport();
+    const uint32_t pw = uint32_t(place.Width), ph = uint32_t(place.Height);
+    int scaleMode = m_postFx.upscale && sd.Width && sd.Width < pw ? 1 : 0;
     bool nisRan = false; // NIS sharpened already: no CAS pass
     // NIS (Upscaler=NIS): one compute pass to the window size into an FP16 UAV target, then the usual
     // copy (+ CAS when Sharpening is on, + gamma ramp) into the back buffer. Ratios over 2x keep Lanczos.
-    if (scaleMode == 1 && m_postFx.nis && r.nis.Ready() && Nis::Supports(sd.Width, sd.Height, m_width, m_height))
+    if (scaleMode == 1 && m_postFx.nis && r.nis.Ready() && Nis::Supports(sd.Width, sd.Height, pw, ph))
     {
         auto& t = r.nisTarget;
-        if (t.width != m_width || t.height != m_height || !t.uav)
+        if (t.width != pw || t.height != ph || !t.uav)
         {
             t = {};
             D3D11_TEXTURE2D_DESC td{};
-            td.Width = m_width;
-            td.Height = m_height;
+            td.Width = pw;
+            td.Height = ph;
             td.MipLevels = td.ArraySize = 1;
             td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
             td.SampleDesc.Count = 1;
@@ -4442,7 +4466,7 @@ void D3D11Renderer::BlitPost(ID3D11ShaderResourceView* source)
             if (SUCCEEDED(m_device->CreateTexture2D(&td, nullptr, &t.texture)) &&
                 SUCCEEDED(m_device->CreateShaderResourceView(t.texture.Get(), nullptr, &t.srv)) &&
                 SUCCEEDED(m_device->CreateUnorderedAccessView(t.texture.Get(), nullptr, &t.uav)))
-                t.width = m_width, t.height = m_height;
+                t.width = pw, t.height = ph;
             else
                 t = {};
         }
@@ -4450,7 +4474,7 @@ void D3D11Renderer::BlitPost(ID3D11ShaderResourceView* source)
         r.bound = false;
         r.srvShadow = false;
         // NIS sharpness: the Sharpening setting (0..1), else a moderate default (NIS's own upscaler sharpens).
-        if (t.uav && r.nis.Run(m_context, cur, sd.Width, sd.Height, t.uav.Get(), m_width, m_height,
+        if (t.uav && r.nis.Run(m_context, cur, sd.Width, sd.Height, t.uav.Get(), pw, ph,
                                m_postFx.sharpness > 0.0f ? m_postFx.sharpness : 0.25f))
         {
             cur = t.srv.Get();
@@ -4459,13 +4483,13 @@ void D3D11Renderer::BlitPost(ID3D11ShaderResourceView* source)
         }
     }
     if (m_postFx.sharpness > 0.0f && !nisRan)
-        if (auto& t = target(1, m_width, m_height); t.rtv)
+        if (auto& t = target(1, pw, ph); t.rtv)
         {
-            PostPass(cur, t.rtv.Get(), m_width, m_height, scaleMode, false);
-            PostPass(t.srv.Get(), m_backBuffer, m_width, m_height, 3, true);
+            PostPass(cur, t.rtv.Get(), pw, ph, scaleMode, false);
+            PostPass(t.srv.Get(), m_backBuffer, pw, ph, 3, true, &place);
             return;
         }
-    PostPass(cur, m_backBuffer, m_width, m_height, scaleMode, true);
+    PostPass(cur, m_backBuffer, pw, ph, scaleMode, true, &place);
 }
 
 void D3D11Renderer::SetLodBias(float bias)

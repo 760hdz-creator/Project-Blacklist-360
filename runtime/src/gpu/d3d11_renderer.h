@@ -52,6 +52,8 @@ public:
     void SetGamma(float gamma) { m_gamma = gamma; }
     // [Display] DrawBackFaces: no back-face culling for opaque, non-stencil draws.
     void SetDrawBackFaces(bool on) { m_drawBackFaces = on; }
+    // [Display] Ultrawide: Hor+ in windows wider than 16:9 (PresentViewport, camera_trace.cpp).
+    void SetUltrawide(bool on) { m_ultrawide = on; }
     // Reads one texel (as RGBA8) of the last RT0 drawn or resolved (tests); 0 when unavailable.
     uint32_t ReadTargetTexel(uint32_t x, uint32_t y);
     // Post-processing of the presented frame (F1 menu): FXAA at the internal resolution, Lanczos
@@ -120,7 +122,10 @@ private:
     void Blit(ID3D11ShaderResourceView* source);
     // PostFx path of Blit: FXAA (source size), scaling, sharpening + ramp, through intermediate targets.
     void BlitPost(ID3D11ShaderResourceView* source);
-    void PostPass(ID3D11ShaderResourceView* source, ID3D11RenderTargetView* target, uint32_t width, uint32_t height, int mode, bool ramp);
+    void PostPass(ID3D11ShaderResourceView* source, ID3D11RenderTargetView* target, uint32_t width, uint32_t height, int mode, bool ramp,
+        const D3D11_VIEWPORT* place = nullptr);
+    // Where the frame goes in the back buffer (16:9 rect with bars, or the whole window): see the .cpp.
+    D3D11_VIEWPORT PresentViewport();
     void ApplyScale(float scale);
     // ramp: apply the display gamma ramp (presented frames, so dumps match the window).
     void Dump(const std::string& path, ID3D11Texture2D* source, bool ramp = false);
@@ -145,6 +150,7 @@ private:
     bool m_cleanGoggles = false;
     float m_gamma = 1.0f;
     bool m_drawBackFaces = false;
+    bool m_ultrawide = false;
     uint64_t m_presented = 0;
     uint32_t m_lastDrawn = 0, m_lastSkipped = 0, m_lastResolved = 0;
     bool m_lastFrontbuffer = false;
