@@ -42,7 +42,7 @@ What works today:
   tutorial pop-up and the first mission's overview ("Safehouse", Benghazi) with its Start Briefing button.
 - **The first real mission starts.** Start Briefing plays the in-engine briefing, then the gear screen, and
   "Exit and launch mission" loads Safehouse: Sam is in the Benghazi market at night with the objective "Reach
-  CIA safehouse". It runs at about **19 frames per second** there. A 37-minute test run from boot to here
+  CIA safehouse". A 37-minute test run from boot to here
   (prologue, Paladin, briefing, mission) finished with no crash.
 - **Memory now fits a real console.** A new game from the prologue to the first mission stays under 400 MB,
   and it was tested with a hard 512 MB limit (the Xbox 360's total): no allocation was refused. It used to need
@@ -55,6 +55,8 @@ What works today:
 - **Every story mission loads into gameplay.** Each of the 13 story maps (both discs) was started from a save
   and ran for about five minutes: intro scenes play, then Sam is in the level with the HUD, and enemies react.
   No crash, and memory stayed under 400 MB in all of them.
+- **Missions run at 30 frames per second,** the game's own cap, in all 10 maps of the latest test sweep
+  (mission 1 was at about 19 before).
 - **The HD Texture Pack on disc 2 is used.** `tools/disc_merge.py` unpacks it, and the game streams its sharper
   textures in place of the standard ones (set `SCDA_NO_HDPACK_MOUNT=1` to play without it).
 
@@ -63,7 +65,7 @@ What doesn't work yet:
 - Missions are tested only near their start: Sam walks through the Benghazi market, into the square and down
   the stairs without problems, and every other mission was checked for its first few minutes. Nothing has
   been played to the end yet.
-- Speed still needs work (about 70 round trips between the game and the graphics side every frame).
+- The prologue's speed (about 24 fps) has not been measured again since the speed fix.
 
 ### What it looks like
 
@@ -104,6 +106,11 @@ The same frame in Benghazi with the standard textures (left) and the HD Texture 
 ![Standard textures and HD Texture Pack](docs/screens/hd_texture_pack.jpg)
 
 ### Recent progress (2026-12-01 to 12-03)
+
+- **30 fps in missions.** After each batch of drawing the game asks the graphics side to raise an interrupt,
+  then waits until its interrupt handler has cleared a flag in memory. The graphics side, while idle, only
+  checked for new commands and slept in 0.3 ms steps, so each of about 110 such round trips per frame cost
+  about 0.3 ms. It now also wakes the moment the flag is cleared. Mission 1 went from about 19 to 30 fps.
 
 - **All story missions load.** A test sweep started each mission map from a save (`tools/save_map.py`); all
   of them reach gameplay without a crash.

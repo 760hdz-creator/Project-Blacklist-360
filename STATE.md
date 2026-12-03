@@ -13,6 +13,8 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   (interrupts.cpp wakes the CP after each handler) or when the stalled wait is met (SCDA_CP_SPIN_OLD=1 = old).
   Mission 1: 19.6 -> 30.0 fps (the game's cap), 0x1342 stall 201 s -> 3.9 s total. SCDA_VIRTUAL_WAIT=1
   experiment (a queued fence predicts the polled value) never matched: the word is written by the CPU, not a fence.
+  SWEEP with the fix (boot141-150, 2026-12-03 4:26-5:36 AM, out/sweep141.txt): all 10 maps 30 fps (3000 frames
+  per 100 s; S_AFB briefing cutscene 60), 0 fatals, guest title 327-386 MB, frames look right. Pushed 89b00b4.
 - MAP SWEEP (boot110-119, 2026-12-03 1:10-2:20 AM, scratch/sweep_maps.sh, HD pack on by default): S_AFB S_AIR
   S_BLO S_CHE S_CON S_DET S_FRE S_FUE S_NOU S_PAL from scratch/saves/map_* (route_m1.txt, 420 s, dumps
   3000/6000/9000): ALL reach gameplay with HUD, 0 fatals, guest title 327-386 MB (out/sweep110_*.png,
@@ -41,8 +43,7 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   game (boot130-133 all show the prologue intro). Reach them through the SMI instead.
   Experiments stay off by default. HD pack mount now only when content_packages/00000002 has a pack folder
   (boot125 game_d1 without pack: no mount, mission renders; boot126 with pack: mounts).
-- NEXT: breadth: walk missions further, speed (~70 GPU round
-  trips per frame), remove the unused low-heap fallback (681dfb3), port the NtQueryVirtualMemory fix to the
+- NEXT: breadth: walk missions further, prologue fps recheck, remove the unused low-heap fallback (681dfb3), port the NtQueryVirtualMemory fix to the
   shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime).
 - FIX (boot93): Gear's allocator is dlmalloc (malloc_state at allocator+44; malloc sub_824CEB40, free sub_824CF028).
   Freeing a large mmapped chunk calls munmap sub_824CD278, which first queries the region through the page
