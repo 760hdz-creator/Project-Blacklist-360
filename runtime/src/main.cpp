@@ -435,6 +435,10 @@ static DWORD WINAPI ForceRelaunchThread(void* list)
 
 int main(int argc, char** argv)
 {
+    // Per-monitor DPI aware: on a scaled display (e.g. 4K at 150%) the window, the back buffer and the
+    // internal resolution are the monitor's real pixels, not Windows' scaled-up logical size (Windows
+    // stretched a 2560x1440 picture on a 3840x2160 monitor: blurry; Conviction ce8893b).
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     // Installer layout: <dir>\scda.exe + <dir>\game\ (extracted disc).
     char exeDir[MAX_PATH];
     GetModuleFileNameA(nullptr, exeDir, MAX_PATH);

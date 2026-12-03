@@ -9,4 +9,5 @@ void HostWindowStart(const DisplaySettings& settings);
 
 // Windowed client size: 1280x720, shrunk to the work area keeping 16:9. (Scale sets the internal
 // render resolution, not the window.)
-std::pair<uint32_t, uint32_t> WindowClientSize(uint32_t workWidth, uint32_t workHeight);
+// dpi: the system dpi (96 = 100%); the default 1280x720 scales with it.
+std::pair<uint32_t, uint32_t> WindowClientSize(uint32_t workWidth, uint32_t workHeight, uint32_t dpi = 96);
