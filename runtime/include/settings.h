@@ -93,3 +93,8 @@ void InputSettingsChanged();
 uint32_t InputSettingsGeneration();
 // The user's [Input] settings, reloaded after InputSettingsChanged().
 InputSettings CurrentInputSettings();
+
+// [Profile] Name=<text>: the local profile name the game shows (XamUserGetName). Printable ASCII, at most
+// 15 characters, trimmed; empty or missing: "Player".
+std::string SanitizeProfileName(const std::string& name);
+std::string ProfileNameSetting();

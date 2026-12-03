@@ -475,3 +475,43 @@ SCDA_IMPORT(XamUserGetXUID)
         GuestStore64(ctx.r5.u32, kLocalXuid);
     ctx.r3.u64 = kErrorSuccess;
 }
+
+// XamUserGetName(UserIndex, char* Buffer, BufferSize): the [Profile] Name setting.
+SCDA_IMPORT(XamUserGetName)
+{
+    const uint32_t user = ctx.r3.u32, buffer = ctx.r4.u32, size = ctx.r5.u32;
+    if (user != 0)
+    {
+        ctx.r3.u64 = kErrorNoSuchUser;
+        return;
+    }
+    if (buffer && size)
+    {
+        const std::string name = ProfileNameSetting();
+        const uint32_t n = std::min<uint32_t>(size - 1, uint32_t(name.size()));
+        memcpy(GuestPtr(buffer), name.data(), n);
+        static_cast<char*>(GuestPtr(buffer))[n] = 0;
+    }
+    ctx.r3.u64 = kErrorSuccess;
+}
+
+// XamUserGetSigninInfo(UserIndex, Flags, XUSER_SIGNIN_INFO*): XUID u64, flags, state (1 = signed in
+// locally), guest number, sponsor index, name char[16]; 0x28 bytes.
+SCDA_IMPORT(XamUserGetSigninInfo)
+{
+    const uint32_t user = ctx.r3.u32, info = ctx.r5.u32;
+    if (user != 0)
+    {
+        ctx.r3.u64 = kErrorNoSuchUser;
+        return;
+    }
+    if (info)
+    {
+        memset(GuestPtr(info), 0, 0x28);
+        GuestStore64(info, kLocalXuid);
+        GuestStore32(info + 12, 1);
+        const std::string name = ProfileNameSetting();
+        memcpy(static_cast<char*>(GuestPtr(info)) + 24, name.data(), std::min<size_t>(15, name.size()));
+    }
+    ctx.r3.u64 = kErrorSuccess;
+}

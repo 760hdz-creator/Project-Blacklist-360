@@ -43,10 +43,8 @@ SCDA_IMPORT(NetDll_XNetQosRelease) { ImportStub("NetDll_XNetQosRelease", ctx); }
 SCDA_IMPORT(NetDll_XNetGetDebugXnAddr) { ImportStub("NetDll_XNetGetDebugXnAddr", ctx); }
 SCDA_IMPORT(NetDll_XNetGetEthernetLinkStatus) { ImportStub("NetDll_XNetGetEthernetLinkStatus", ctx); }
 SCDA_IMPORT(NetDll_XNetGetOpt) { ImportStub("NetDll_XNetGetOpt", ctx); }
-SCDA_IMPORT(XamUserGetName) { ImportStub("XamUserGetName", ctx); }
 SCDA_IMPORT(XamUserAreUsersFriends) { ImportStub("XamUserAreUsersFriends", ctx); }
 SCDA_IMPORT(XamReadTileToTexture) { ImportStub("XamReadTileToTexture", ctx); }
-SCDA_IMPORT(XamUserGetSigninInfo) { ImportStub("XamUserGetSigninInfo", ctx); }
 SCDA_IMPORT(XamContentCreateDeviceEnumerator) { ImportStub("XamContentCreateDeviceEnumerator", ctx); }
 SCDA_IMPORT(XamContentResolve) { ImportStub("XamContentResolve", ctx); }
 SCDA_IMPORT(XamShowFriendsUI) { ImportStub("XamShowFriendsUI", ctx); }

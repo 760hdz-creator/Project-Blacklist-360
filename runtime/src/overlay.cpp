@@ -220,6 +220,22 @@ void DisplayTab(DisplaySettings& s)
         SaveSetting(SettingsPath(), "General", "Language", languages[language]);
     Hint("Menu, subtitle and voice language. Applies the next time the game starts. "
          "Your disc must include the language (US/European discs: English, French, German, Spanish, Italian).");
+    // Profile name ([Profile] Name), saved when the field is left; the game reads it at sign-in.
+    static char profileName[16] = {};
+    static bool profileLoaded = false;
+    if (!profileLoaded)
+    {
+        profileLoaded = true;
+        snprintf(profileName, sizeof(profileName), "%s", ProfileNameSetting().c_str());
+    }
+    ImGui::InputTextWithHint("Profile name", "Player", profileName, sizeof(profileName));
+    if (ImGui::IsItemDeactivatedAfterEdit())
+    {
+        const std::string n = SanitizeProfileName(profileName);
+        snprintf(profileName, sizeof(profileName), "%s", n.empty() ? "Player" : n.c_str());
+        SaveSetting(SettingsPath(), "Profile", "Name", n);
+    }
+    Hint("Your profile name (up to 15 letters, numbers and symbols). Empty: \"Player\". Applies the next time the game starts.");
 }
 
 void Preset(DisplaySettings& s, int level)
