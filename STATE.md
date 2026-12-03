@@ -1,4 +1,4 @@
-﻿# Project Blacklist 360 - STATE
+# Project Blacklist 360 - STATE
 
 Tom Clancy's Splinter Cell: Blacklist (Xbox 360) static recomp to native Windows x64. Started 2026-12-01.
 Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.md top block says how to resume).
