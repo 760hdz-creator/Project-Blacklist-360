@@ -1,5 +1,6 @@
 // Vd* (video) kernel HLE: records the GPU setup for the command processor and reports
 // a 1280x720 widescreen display. Struct layouts follow Xenia's xboxkrnl_video.cc (BSD).
+#include <cstdlib>
 #include <windows.h>
 #include <cstring>
 #include <gpu_state.h>
@@ -89,9 +90,14 @@ SCDA_IMPORT(VdGetCurrentDisplayInformation)
     GuestStore16(ctx.r3.u32 + 2, 720);
 }
 
+// Display gamma type (Xenia kernel_display_gamma_type: 0 linear, 1 sRGB, 2 BT.709, 3 power r4). Titles build
+// their display gamma ramp from it: with 2 (a TV) Blacklist writes an sRGB -> BT.709 ramp (128 -> 0.45,
+// 16 -> 0.023), which a PC monitor (sRGB) shows too dark with crushed shadows. Default 1 (sRGB, like Xenia);
+// SCDA_DISPLAY_GAMMA_TYPE=<n> overrides.
 SCDA_IMPORT(VdGetCurrentDisplayGamma)
 {
-    if (ctx.r3.u32) GuestStore32(ctx.r3.u32, 2);
+    static const uint32_t type = getenv("SCDA_DISPLAY_GAMMA_TYPE") ? uint32_t(atoi(getenv("SCDA_DISPLAY_GAMMA_TYPE"))) : 1;
+    if (ctx.r3.u32) GuestStore32(ctx.r3.u32, type);
     if (ctx.r4.u32) GuestStore32(ctx.r4.u32, 0x400CCCCD); // 2.2f
 }
 
