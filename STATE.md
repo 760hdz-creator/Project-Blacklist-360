@@ -6,6 +6,15 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
 ## RESUME HERE (2026-12-02 ~7:15 PM): hub load OOM = Gear holds ~1 GB; workaround in test
+- SAVE SHORTCUT (boot78-80, 2026-12-02 ~8:30 PM): the game deletes SC6:\sc6_lock.sav after each save via
+  NtSetInformationFile class 13 (FileDispositionInformation), which was unhandled, so the lock stayed and every
+  boot treated the save as interrupted (SELECT DIFFICULTY, new game). Now delete-on-close (fs.cpp, refused under
+  the game folder). With the lock gone the boot asks "resume from your last checkpoint in SAFEHOUSE?".
+  tools/save_run.sh N SAVE ROUTE TIMEOUT [FRAMES] copies scratch/saves/SAVE (content + shadercache) to a fresh
+  LOCALAPPDATA per run. scratch/saves/m1_start + scratch/route_m1.txt (850:A,2500:A): IN MISSION 1 AT FRAME 3000
+  (~107 s) instead of ~1424 s. Make more snapshots by copying la_runN/BlacklistRecomp/content after a run
+  (delete a leftover sc6_lock.sav from old saves). Memory note: mission 1 loaded straight from the save is
+  already 1123 MB title at 589 s (full route 1183), so the prologue not unloading is NOT the main cause.
 - DISC 2 RULED OUT (boot77, 2026-12-02 evening): assets/game_d1 = hardlinks to assets/game minus the 419
   disc-2-only files and Content/ (scratch/make_game_d1.py, run scratch/ab_run.sh N DIR, route scratch/route_ab.txt
   = route74 up to launch). Gear live: 483 MB at 400 s (boot74 both discs 571), 998 MB in mission 1 (boot74 950);

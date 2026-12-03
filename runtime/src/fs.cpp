@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -28,6 +29,10 @@ bool KernelSetEvent(uint32_t handle); // set by main: <exe dir>\game
 static std::mutex g_fileMutex;
 static std::unordered_map<uint32_t, HANDLE> g_files;
 static std::unordered_map<uint32_t, std::string> g_paths; // host path per handle
+// FileDispositionInformation (NtSetInformationFile class 13): host path deleted when the handle closes.
+// The save code deletes SC6:\sc6_lock.sav after every save; a lock left behind makes the next boot
+// treat the save as interrupted and start a new game.
+static std::unordered_set<uint32_t> g_deleteOnClose;
 
 // Directory enumeration state, built on the first NtQueryDirectoryFile (or a restart).
 struct DirScan
@@ -77,6 +82,7 @@ void FsReset()
         CloseHandle(h);
     g_files.clear();
     g_paths.clear();
+    g_deleteOnClose.clear();
     g_scans.clear();
     g_bigReads.clear();
     g_roots.clear();
@@ -166,6 +172,14 @@ bool CloseGuestFile(uint32_t handle)
         return false;
     CloseHandle(it->second);
     g_files.erase(it);
+    if (g_deleteOnClose.erase(handle))
+    {
+        const std::string& path = g_paths[handle];
+        DWORD attr = GetFileAttributesA(path.c_str());
+        bool ok = attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) ? RemoveDirectoryA(path.c_str())
+                                                                                    : DeleteFileA(path.c_str());
+        RuntimeLog("[fs] delete on close %s: %s\n", path.c_str(), ok ? "ok" : "FAILED");
+    }
     g_paths.erase(handle);
     g_scans.erase(handle);
     return true;
@@ -415,6 +429,25 @@ SCDA_IMPORT(NtSetInformationFile)
     }
     else if (cls == 19) // FileAllocationInformation: host allocates on write
     {
+    }
+    else if (cls == 13) // FileDispositionInformation: u8 DeleteFile, applied at close
+    {
+        uint32_t handle = ctx.r3.u32;
+        bool del = *(const uint8_t*)GuestPtr(ctx.r5.u32) != 0;
+        std::lock_guard lock(g_fileMutex);
+        const std::string& path = g_paths[handle];
+        // Game data stays read only: never delete under the game folder.
+        if (del && !g_gameDir.empty() && _strnicmp(path.c_str(), g_gameDir.c_str(), g_gameDir.size()) == 0)
+        {
+            RuntimeLog("[fs] delete refused (game folder) %s\n", path.c_str());
+            SetIoStatus(ctx.r4.u32, 0xC0000022u /* STATUS_ACCESS_DENIED */, 0);
+            ctx.r3.u64 = 0xC0000022u;
+            return;
+        }
+        if (del)
+            g_deleteOnClose.insert(handle);
+        else
+            g_deleteOnClose.erase(handle);
     }
     else
     {
