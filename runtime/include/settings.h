@@ -62,3 +62,9 @@ const char* GameLanguageName(uint32_t id); // "English" .. ; nullptr if not one 
 // section). Other lines are kept as they are. Written to a temporary file, then renamed over.
 bool SaveSetting(const std::filesystem::path& ini, const std::string& section, const std::string& key, const std::string& value);
 std::filesystem::path SettingsPath();
+// The F1 Controls tab saved [Input], [Keyboard] or [Controller]: readers that cache them (input.cpp, prompts.cpp,
+// keybinds.cpp) reload when the generation changes.
+void InputSettingsChanged();
+uint32_t InputSettingsGeneration();
+// The user's [Input] settings, reloaded after InputSettingsChanged().
+InputSettings CurrentInputSettings();

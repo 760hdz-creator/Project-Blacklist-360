@@ -45,7 +45,11 @@ TEST(keyboard_maps_to_gamepad)
     static int held[4];
     held[0] = VK_RETURN; held[1] = VK_UP; held[2] = 'D'; held[3] = 0;
     auto down = [](int vk) { for (int k : held) if (k && k == vk) return true; return false; };
-    XINPUT_GAMEPAD g = KeyboardGamepad(down);
+    KeyBindings keys{};
+    keys[Control::A] = { VK_RETURN };
+    keys[Control::DpadUp] = { VK_UP };
+    keys[Control::MoveRight] = { 'D' };
+    XINPUT_GAMEPAD g = KeyboardGamepad(down, keys);
     CHECK_EQ(g.wButtons, uint16_t(XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_DPAD_UP));
     CHECK_EQ(g.sThumbLX, int16_t(32767));
     CHECK_EQ(g.sThumbLY, int16_t(0));
@@ -338,3 +342,26 @@ TEST(pad_from_sdl_maps_playstation_layout)
     CHECK_EQ(PadFromSdl(b, a).wButtons, uint16_t(XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_BACK));
 }
 #endif
+
+// [Controller] remapping: A presses B, LT presses A, Y off, sticks swapped.
+TEST(pad_remap)
+{
+    PadRemap r;
+    CHECK(r.Identity());
+    r.to[size_t(Control::A)] = Control::B;
+    r.to[size_t(Control::LT)] = Control::A;
+    r.to[size_t(Control::Y)] = Control::Count;
+    r.to[size_t(Control::X)] = Control::RT;
+    r.swapSticks = true;
+    XINPUT_GAMEPAD g{};
+    g.wButtons = XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START;
+    g.bLeftTrigger = 200;
+    g.sThumbLX = 100;
+    g.sThumbRY = -200;
+    ApplyPadRemap(r, g);
+    CHECK_EQ(g.wButtons, uint16_t(XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_START));
+    CHECK_EQ(g.bLeftTrigger, uint8_t(0));
+    CHECK_EQ(g.bRightTrigger, uint8_t(255));
+    CHECK_EQ(g.sThumbRX, int16_t(100));
+    CHECK_EQ(g.sThumbLY, int16_t(-200));
+}

@@ -13,6 +13,8 @@ void InterruptsQueue(uint32_t source, uint32_t cpu);
 void InterruptsDeliverForTest(PPCContext& ctx, uint32_t source, uint32_t cpu);
 // Host thread with its own guest context: queued interrupts, then a vsync every 1/60 s.
 void InterruptsStart();
+// Guest vblank rate (Hz, 30..480; SCDA_VSYNC_HZ wins): 2x the frame rate cap.
+void InterruptsSetVblankRate(uint32_t hz);
 
 // One vsync: if a swap is pending, raise MMIO 0x7FC86544 bit 0 for the handler, then complete it.
 // Returns true when a swap was completed.

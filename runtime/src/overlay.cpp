@@ -13,6 +13,9 @@
 #include <gpu/d3d11_renderer.h>
 #include <gpu/frame_queue.h>
 #include <input.h>
+#include <keybinds.h>
+#include <settings.h>
+#include <filesystem>
 #include <pad.h>
 #include <prompts.h>
 #include <fov.h>
@@ -41,8 +44,8 @@ HWND g_hwnd;
 DisplaySettings g_settings; // as shown in the menu and saved to settings.ini
 ID3D11Device* g_device;      // the ImGui DX11 backend's (a lost device makes a new one)
 bool g_imgui;
-int g_openTab = -1; // SCDA_MENU=<0-2>: the menu starts open on that tab (unattended checks)
-constexpr int kTabs = 3;
+int g_openTab = -1; // SCDA_MENU=<0-3>: the menu starts open on that tab (unattended checks)
+constexpr int kTabs = 4;
 int g_tabStep = 0;  // L1/R1 (LB/RB) pressed in the menu: -1 previous tab, +1 next
 
 // Update notification: shown once, when the check has answered and the player has signed in at the
@@ -213,6 +216,179 @@ void GraphicsTab(DisplaySettings& s)
     ImGui::Text("Internal %s  ->  Output %ux%u  (%s)", Resolution(scale).c_str(), w, h, how);
 }
 
+// Controls tab: button prompts, mouse, keyboard bindings and controller remapping ([Input], [Keyboard],
+// [Controller]; applied live).
+std::atomic<int> g_capture{ -1 }; // control waiting for a key (Esc then binds, it does not close the menu)
+
+// Pad controls with what they do in Blacklist's default single-player layout.
+struct ControlRow
+{
+    Control c;
+    const char* label;
+};
+const ControlRow kPadRows[] = {
+    { Control::A, "A: use / sprint (hold)" }, { Control::B, "B: cover" }, { Control::X, "X: hand to hand" },
+    { Control::Y, "Y: execute" }, { Control::LT, "LT: aim" }, { Control::RT, "RT: shoot" },
+    { Control::LB, "LB: use gadget" }, { Control::RB, "RB: mark / unmark" }, { Control::LS, "L3: crouch" },
+    { Control::RS, "R3: reload" }, { Control::DpadUp, "D-pad up: goggles" }, { Control::DpadDown, "D-pad down: alternate weapon" },
+    { Control::DpadLeft, "D-pad left: special weapon" }, { Control::DpadRight, "D-pad right: pistol" },
+    { Control::Back, "Back: attract" }, { Control::Start, "Start: pause" },
+};
+
+const char* PadLabel(Control c)
+{
+    for (const auto& r : kPadRows)
+        if (r.c == c)
+            return r.label;
+    return "None";
+}
+
+void ControlsTab()
+{
+    const std::filesystem::path ini = SettingsPath();
+    InputSettings in = CurrentInputSettings();
+    const char* const prompts[] = { "Auto (last device used)", "Xbox", "PlayStation", "Keyboard and mouse" };
+    const char* const promptValues[] = { "Auto", "Xbox", "PlayStation", "Keyboard" };
+    int prompt = int(ParsePromptSetting(in.buttonPrompts.c_str()));
+    if (ImGui::Combo("Button prompts", &prompt, prompts, 4))
+        SaveSetting(ini, "Input", "ButtonPrompts", promptValues[prompt]), InputSettingsChanged();
+    bool look = in.mouseLook;
+    if (ImGui::Checkbox("Mouse look", &look))
+        SaveSetting(ini, "Input", "MouseLook", look ? "1" : "0"), InputSettingsChanged();
+    Hint("The mouse moves the camera (right stick).");
+    float sens = in.mouseSensitivity;
+    static float dragging = -1; // saved when the slider is released, not every drag frame
+    if (dragging >= 0)
+        sens = dragging;
+    if (ImGui::SliderFloat("Mouse sensitivity", &sens, 0.1f, 5.0f, "%.2f"))
+        dragging = sens;
+    if (ImGui::IsItemDeactivatedAfterEdit())
+    {
+        dragging = -1;
+        char v[16];
+        snprintf(v, sizeof(v), "%.2f", sens);
+        SaveSetting(ini, "Input", "MouseSensitivity", v), InputSettingsChanged();
+    }
+    bool invert = in.mouseInvertY;
+    if (ImGui::Checkbox("Invert mouse Y", &invert))
+        SaveSetting(ini, "Input", "MouseInvertY", invert ? "1" : "0"), InputSettingsChanged();
+
+    ImGui::SeparatorText("Keyboard and mouse");
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("Click a key, then press the new key or mouse button (6 s). Right-click: clear.");
+    ImGui::PopStyleColor();
+    static const ControlRow kKeyRows[] = {
+        { Control::MoveUp, "Move forward" }, { Control::MoveDown, "Move back" }, { Control::MoveLeft, "Move left" },
+        { Control::MoveRight, "Move right" }, { Control::Walk, "Walk (hold)" },
+        { Control::LookUp, "Look up" }, { Control::LookDown, "Look down" }, { Control::LookLeft, "Look left" },
+        { Control::LookRight, "Look right" },
+    };
+    const KeyBindings keys = CurrentKeyBindings();
+    static ULONGLONG captureAt = 0;
+    static bool armed = false; // the click that started the capture is released
+    const int capture = g_capture.load();
+    if (capture >= 0)
+    {
+        bool anyDown = false;
+        for (int vk = 1; vk < 0xFF; vk++)
+            anyDown |= (GetAsyncKeyState(vk) & 0x8000) != 0;
+        if (!armed)
+            armed = !anyDown;
+        else
+            for (int vk = 1; vk < 0xFF; vk++)
+            {
+                // The generic Shift/Ctrl/Alt codes also report the left/right ones: bind the specific key.
+                if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_F1 || !(GetAsyncKeyState(vk) & 0x8000))
+                    continue;
+                SaveKeyBinding(Control(capture), { vk });
+                g_capture = -1;
+                break;
+            }
+        if (g_capture.load() >= 0 && GetTickCount64() - captureAt > 6000)
+            g_capture = -1; // nothing pressed: unchanged
+    }
+    auto keyRow = [&](Control c, const char* label)
+    {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(label);
+        ImGui::TableNextColumn();
+        std::string text;
+        for (const int k : keys[c])
+            text += (text.empty() ? "" : ", ") + KeyName(k);
+        if (g_capture.load() == int(c))
+            text = "press a key...";
+        else if (text.empty())
+            text = "(none)";
+        ImGui::PushID(int(c));
+        // Mouse click only: Enter/Space (nav activate) are bindable keys and would restart the capture.
+        ImGui::Button(text.c_str(), ImVec2(-FLT_MIN, 0));
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && g_capture.load() < 0)
+            g_capture = int(c), captureAt = GetTickCount64(), armed = false;
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+            SaveKeyBinding(c, {});
+        ImGui::PopID();
+    };
+    if (ImGui::BeginTable("keys", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+    {
+        for (const auto& r : kKeyRows)
+            keyRow(r.c, r.label);
+        for (const auto& r : kPadRows)
+        {
+            char label[64];
+            snprintf(label, sizeof(label), "%s", r.label);
+            keyRow(r.c, label);
+        }
+        ImGui::EndTable();
+    }
+    if (ImGui::Button("Reset keys to defaults"))
+    {
+        const KeyBindings d = DefaultKeyBindings();
+        for (size_t c = 0; c < size_t(Control::Count); c++)
+            SaveKeyBinding(Control(c), d.keys[c]);
+    }
+    Hint("The mouse wheel (WheelUp / WheelDown) can be bound in settings.ini, [Keyboard] section.");
+
+    ImGui::SeparatorText("Controller");
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("Each button of your controller can press another one, or none.");
+    ImGui::PopStyleColor();
+    const PadRemap remap = CurrentPadRemap();
+    bool swap = remap.swapSticks;
+    if (ImGui::Checkbox("Swap sticks", &swap))
+        SaveSwapSticks(swap);
+    if (ImGui::BeginTable("pad", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+    {
+        for (const auto& r : kPadRows)
+        {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(r.label);
+            ImGui::TableNextColumn();
+            ImGui::PushID(100 + int(r.c));
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            const Control to = remap.to[size_t(r.c)];
+            if (ImGui::BeginCombo("##to", PadLabel(to)))
+            {
+                for (const auto& t : kPadRows)
+                    if (ImGui::Selectable(t.label, t.c == to))
+                        SavePadRemap(r.c, t.c);
+                if (ImGui::Selectable("None", size_t(to) >= kPadButtons))
+                    SavePadRemap(r.c, Control::Count);
+                ImGui::EndCombo();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (ImGui::Button("Reset controller to defaults"))
+    {
+        for (const auto& r : kPadRows)
+            SavePadRemap(r.c, r.c);
+        SaveSwapSticks(false);
+    }
+}
+
 void UpdateTab()
 {
     const updater::Status st = updater::Get();
@@ -247,15 +423,15 @@ void Menu()
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(em * 40.0f, em * 22.0f), ImGuiCond_Always);
-    if (ImGui::Begin("Extra Settings - Splinter Cell: Double Agent Recomp", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse))
+    ImGui::SetNextWindowSize(ImVec2(em * 40.0f, em * 30.0f), ImGuiCond_Always);
+    if (ImGui::Begin("Extra Settings - Splinter Cell: Blacklist Recomp", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse))
     {
         const DisplaySettings before = g_settings;
         // Previous/next tab: L1/R1 (LB/RB) on a pad, Q/E on the keyboard.
         static int current = 0;
-        if (ImGui::IsKeyPressed(ImGuiKey_Q, false))
+        if (g_capture.load() < 0 && ImGui::IsKeyPressed(ImGuiKey_Q, false))
             g_tabStep = -1;
-        if (ImGui::IsKeyPressed(ImGuiKey_E, false))
+        if (g_capture.load() < 0 && ImGui::IsKeyPressed(ImGuiKey_E, false))
             g_tabStep = 1;
         if (g_tabStep && g_openTab < 0)
             g_openTab = (current + g_tabStep + kTabs) % kTabs;
@@ -277,9 +453,19 @@ void Menu()
                 GraphicsTab(g_settings);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Update", nullptr, tab(2)))
+            if (ImGui::BeginTabItem("Controls", nullptr, tab(2)))
             {
                 current = 2;
+                ImGui::BeginChild("controls", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing() * 2.6f));
+                ControlsTab();
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+            else if (current == 2)
+                g_capture = -1; // left the Controls tab
+            if (ImGui::BeginTabItem("Update", nullptr, tab(3)))
+            {
+                current = 3;
                 UpdateTab();
                 ImGui::EndTabItem();
             }
@@ -581,3 +767,5 @@ bool OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     return false;
 }
+
+bool OverlayCapturingKey() { return g_capture.load() >= 0; }
