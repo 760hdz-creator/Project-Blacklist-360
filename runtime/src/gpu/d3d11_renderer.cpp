@@ -1879,7 +1879,17 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
     for (uint32_t n = 0; n < 4; n++)
     {
         const uint32_t key = EdramColorKey(regs[kInfo[n]], surface);
-        if (n && (!((regs[kRegRbColorMask] >> (4 * n)) & 0xF) || std::count(keys, keys + n, key)))
+        // SCDA_TRACE_GAMMA=1: each (RT slot, guest colour format, EDRAM base) once.
+        static const bool traceGamma = getenv("SCDA_TRACE_GAMMA") != nullptr;
+        if (traceGamma && (!n || ((regs[kRegRbColorMask] >> (4 * n)) & 0xF)))
+        {
+            static std::unordered_set<uint32_t> seen;
+            const uint32_t info = regs[kInfo[n]];
+            if (seen.insert(n << 28 | ((info >> 16) & 0xF) << 16 | (info & 0xFFF)).second)
+                RuntimeLog("[gamma] rt%u fmt %u base %u frame %llu\n", n, (info >> 16) & 0xF, info & 0xFFF,
+                    (unsigned long long)m_presented);
+        }
+        if (n &&(!((regs[kRegRbColorMask] >> (4 * n)) & 0xF) || std::count(keys, keys + n, key)))
             continue; // RT n unused, or the same surface as an earlier RT
         if (ColorTarget* t = ColorTargetFor(m_device, m_context, r, key))
         {
