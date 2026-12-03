@@ -6,13 +6,22 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
 ## RESUME HERE (2026-12-02 ~7:15 PM): hub load OOM = Gear holds ~1 GB; workaround in test
+- DISC 2 FIXED (boot84, 2026-12-02 ~9:15 PM): the "hang" in disc-2 maps was a crash (watchdog dumps hid it):
+  UGameEngine::vf155 (sub_8280A100) null file reader after the file manager's vtable+16 open (object 0x83F3FFBC,
+  global 0x83E9776C). The file manager only opens files listed in _dvd.layout (the game's file table), and the
+  merged folder kept disc 1's layout (1247 entries, no S_DET). tools/layout_merge.py writes both discs' entries
+  (1247 + 419 = 1666, header count/total recomputed); disc_merge.py now does it itself (disc 1 original:
+  assets/disc_merge_conflicts/_dvd.layout.disc1). boot84 (save map_S_DET): DETENTION FACILITY intro cutscene,
+  then Sam escorting the prisoner, ~1520 draws, frame 8000 no crash. The HD Texture Pack STFS (Content/, content
+  type 2, "Splinter Cell: Blacklist HD Texture Pack") is still not enumerated: optional, separate job.
+  game_d1/_dvd.layout is still the disc 1 copy (hardlink broken on purpose).
 - BOOT INTO ANY LEVEL (boot81-83, 2026-12-02 ~9:30 PM): the checkpoint header of sc6_save.sav names the map
   (u8 len incl NUL + "S_KOB\0" at 0x39D), no checksum over it. tools/save_map.py SRC DST MAP copies a snapshot
   with another map: "RESUME AT CHECKPOINT" then loads that level from its start. Run:
   python -I tools/save_map.py scratch/saves/m1_start scratch/saves/map_S_BAD S_BAD
   sh tools/save_run.sh 81 map_S_BAD route_m1.txt 600 3000   (route_m1 = 850:A,2500:A)
   boot81 S_BAD = "INSURGENT STRONGHOLD", drone sniper section in game at frame 3000 (~102 s).
-  DISC-2 MAPS HANG: S_QOD ("SPECIAL MISSIONS HQ", boot82) and S_DET ("DETENTION FACILITY", boot83) show the
+  (FIXED below: boot84) DISC-2 MAPS HANG: S_QOD ("SPECIAL MISSIONS HQ", boot82) and S_DET ("DETENTION FACILITY", boot83) show the
   resume prompt, then after A no map file opens and frames stop before 3500. Disc-1 maps (bundles in game_d1):
   S_AFB S_BAD S_CHE S_CON S_KOB S_NOU. Disc-2: S_AIR S_BLO S_DET S_FRE S_FUE S_PAL S_QOD. Lead: Campaign Part
   2 is probably expected as a content package (SC6DLC:\ mount, nsNetCRM::StateEnumeratePackages, "%d.txt";

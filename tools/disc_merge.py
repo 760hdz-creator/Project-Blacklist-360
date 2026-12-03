@@ -8,12 +8,15 @@ extracted folder. Files are copied to --out (paths keep their case). A path on b
   same size and SHA-1   copied once ("shared")
   different contents    disc 1's copy goes to --out, disc 2's to <out>/../disc_merge_conflicts/disc2/<path>,
                         and the path is listed as a CONFLICT: decide by hand which one the game needs.
+_dvd.layout (the game's file table) is the exception: --out gets both discs' entries (tools/layout_merge.py),
+disc 1's original is kept as <out>/../disc_merge_conflicts/_dvd.layout.disc1.
 Report (also written to <out>/../disc_merge_report.txt): counts, every .xex/.xexp on either disc, top-level
 folders per disc, conflicts, files only on disc 2 (what disc 2 adds). Stdlib only.
 """
 import argparse
 import hashlib
 import os
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -141,6 +144,14 @@ def main():
         d2.copy(m2[p1.lower()], os.path.join(parent, "disc_merge_conflicts", "disc2", p1))
     print(f"copied {n} files to {out}" + (f"; {len(conflicts)} disc-2 conflict copies in "
                                           f"{os.path.join(parent, 'disc_merge_conflicts')}" if conflicts else ""))
+    # The file table must list both discs' files, or every disc 2 map gets a null file reader (tools/layout_merge.py).
+    lay1 = next((p for p, _n1, _n2 in conflicts if p.lower() == "_dvd.layout"), None)
+    if lay1:
+        merged = os.path.join(out, lay1)
+        disc1_copy = os.path.join(parent, "disc_merge_conflicts", "_dvd.layout.disc1")
+        os.replace(merged, disc1_copy)
+        subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "layout_merge.py"),
+                        disc1_copy, os.path.join(parent, "disc_merge_conflicts", "disc2", lay1), merged], check=True)
 
 
 if __name__ == "__main__":
