@@ -49,6 +49,15 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   game (boot130-133 all show the prologue intro). Reach them through the SMI instead.
   Experiments stay off by default. HD pack mount now only when content_packages/00000002 has a pack folder
   (boot125 game_d1 without pack: no mount, mission renders; boot126 with pack: mounts).
+- WATER (2026-12-03 ~1 PM, S_FUE, save map_S_FUE frame 6000): traced end to end, rendering matches the guest math.
+  Sea = G-buffer draw ps 453fe45879771db6 (vs 27b72e82): cube s9 09D89000 (128^2 DXT5, RGB normalized per face, alpha
+  = per-face HDR scale 2..112) -> reflection RGBM into RT3 (0179D000); composite ps cac5c8b209eaa212 adds
+  (rgb*a)^2*c148.x. River/puddles = forward ps 172735b2900cf48d (vs afc96ce7), its cube slot is the engine's 8x8 default
+  02EB3000 (the game binds it). Fetch words: exp_adjust 0, signs 0, identity swizzle. The user's reference shot is the
+  PC build (Afterburner overlay, minimap); its brighter water is PC-only. Left: cube() returns zeros (shader LOD
+  = max(tc, c5.w) collapses to c5.w; hardware returns tc, sc, 2*ma, face) - sharpness only. Tools: [rtrace] now
+  logs cube/3D slots + raw fetch words (4dbbd5b); out/ovr179, ovr185 = instrumented water/composite shaders
+  (SCDA_HLSL_OVERRIDE); scratch/saves/map_S_FUE_nc = no shader cache (for SCDA_DUMP_HLSL of every shader).
 - NEXT: breadth: walk missions further, prologue fps recheck, port the CP idle spin + wake/met-wait exit to
   Project Zero and SCDA (both still idle with a bare Sleep(1) in command_processor.cpp, no spin; needs their boot
   tests), port the NtQueryVirtualMemory fix to the
