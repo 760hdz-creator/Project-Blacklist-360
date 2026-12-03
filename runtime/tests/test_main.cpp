@@ -77,6 +77,7 @@ int main(int argc, char** argv)
             continue;
         run++;
         TestFailed() = false;
+        std::printf("[ .. ] %s\n", t.name); // the last line shown if the test crashes
         t.fn();
         std::printf("[%s] %s\n", TestFailed() ? "FAIL" : " ok ", t.name);
         failures += TestFailed();

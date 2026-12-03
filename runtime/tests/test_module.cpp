@@ -43,8 +43,8 @@ TEST(executable_module_entry_points_at_image_and_header)
     CHECK(entry != 0);
     CHECK_EQ(GuestLoad32(entry + 0x18), 0x82000000u); // DllBase
     CHECK_EQ(GuestLoad32(entry + 0x1C), 0x82000000u); // ImageBase
-    CHECK_EQ(GuestLoad32(entry + 0x20), 0x18C0000u);  // SizeOfImage
-    CHECK_EQ(GuestLoad32(entry + 0x3C), 0x82F5B700u); // EntryPoint
+    CHECK_EQ(GuestLoad32(entry + 0x20), 0x2160000u);  // SizeOfImage (Blacklist TU3)
+    CHECK_EQ(GuestLoad32(entry + 0x3C), 0x834DE088u); // EntryPoint (Blacklist TU3)
     CHECK_EQ(GuestLoad32(entry + 0x58), h);           // XexHeaderBase
 }
 

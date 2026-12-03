@@ -72,6 +72,10 @@ static void GearAttribute(uint32_t r1, uint32_t size)
         }
 }
 
+// For logs: the word at r1+88 (through the XAPI wrappers, their caller's lr). 0 when r1 is not a guest stack
+// address (unit tests call the imports with r1 = 0, and guest page 0 is unmapped).
+static uint32_t StackWord88(const PPCContext& ctx) { return ctx.r1.u32 >= 0x10000 ? GuestLoad32(ctx.r1.u32 + 88) : 0; }
+
 // NtAllocateVirtualMemory(u32* BaseAddress, u32* RegionSize, AllocationType, Protect, ...)
 // Guest memory is committed host-side up front, so reserve/commit only differ in bookkeeping.
 SCDA_IMPORT(NtAllocateVirtualMemory)
@@ -90,7 +94,7 @@ SCDA_IMPORT(NtAllocateVirtualMemory)
             static int n = 0;
             if (n++ < 40)
                 RuntimeLog("[mem] NtAllocateVirtualMemory at 0x%08X size 0x%X type 0x%X refused (not inside an allocation) lr 0x%08X r1+88 0x%08X\n",
-                    want, GuestLoad32(pSize), ctx.r5.u32, uint32_t(ctx.lr), GuestLoad32(ctx.r1.u32 + 88));
+                    want, GuestLoad32(pSize), ctx.r5.u32, uint32_t(ctx.lr), StackWord88(ctx));
             ctx.r3.u64 = kStatusConflictingAddresses;
             return;
         }
@@ -147,7 +151,7 @@ SCDA_IMPORT(NtFreeVirtualMemory)
     static int freeLogged = 0, failLogged = 0;
     if (freeLogged++ < 40 || ((!allocBase || ((type & kMemRelease) && start != allocBase)) && failLogged++ < 40))
         RuntimeLog("[mem] NtFreeVirtualMemory 0x%08X size 0x%X type 0x%X (alloc 0x%08X size 0x%X) lr 0x%08X r1+88 0x%08X\n", start, size,
-            type, allocBase, allocSize, uint32_t(ctx.lr), GuestLoad32(ctx.r1.u32 + 88));
+            type, allocBase, allocSize, uint32_t(ctx.lr), StackWord88(ctx));
     if (!allocBase)
     {
         ctx.r3.u64 = 0xC000009F; // STATUS_FREE_VM_NOT_AT_BASE (not inside any allocation)
@@ -178,6 +182,40 @@ SCDA_IMPORT(NtFreeVirtualMemory)
         FreeGuestRange(allocBase, allocSize);
     GuestStore32(ctx.r3.u32, region);
     GuestStore32(ctx.r4.u32, end - region);
+    ctx.r3.u64 = 0;
+}
+
+// NtQueryVirtualMemory(BaseAddress, X_MEMORY_BASIC_INFORMATION*): 7 big-endian u32 (Xenia layout) BaseAddress,
+// AllocationBase, AllocationProtect, RegionSize, State, Protect, Type. Blacklist's Gear allocator (dlmalloc, munmap
+// sub_824CD278 through the page provider's query sub_824CCEA0) frees a large mmapped block only when the query says
+// base == allocation base == the block, committed, region size <= block size. The stub failed, so every large block
+// freed (PersistData load buffers, ~600 KB each) kept its pages: Gear held ~566 MB for 145 MB live in mission 1.
+// Regions: an allocation from the queried page to its end, committed (decommitted pages are not tracked; they are
+// zeroed and recommitted in place). Outside any allocation: one free page. SCDA_NO_QUERY_VM=1: the old failing stub.
+SCDA_IMPORT(NtQueryVirtualMemory)
+{
+    static const bool old = getenv("SCDA_NO_QUERY_VM") != nullptr;
+    const uint32_t addr = ctx.r3.u32, info = ctx.r4.u32;
+    if (old || !info)
+    {
+        ctx.r3.u64 = 0xC000000D; // STATUS_INVALID_PARAMETER
+        return;
+    }
+    constexpr uint32_t kMemCommit = 0x1000, kMemFree = 0x10000, kMemPrivate = 0x20000, kPageReadWrite = 0x04;
+    const uint32_t page = addr & ~0xFFFu;
+    const uint32_t allocBase = GuestAllocations().BaseOf(addr), allocSize = GuestAllocations().SizeOf(addr);
+    const bool used = allocSize != 0;
+    GuestStore32(info + 0, page);
+    GuestStore32(info + 4, used ? allocBase : 0);
+    GuestStore32(info + 8, used ? kPageReadWrite : 0);
+    GuestStore32(info + 12, used ? allocBase + allocSize - page : 0x1000);
+    GuestStore32(info + 16, used ? kMemCommit : kMemFree);
+    GuestStore32(info + 20, used ? kPageReadWrite : 0);
+    GuestStore32(info + 24, used ? kMemPrivate : 0);
+    static int logged = 0;
+    if (logged++ < 8)
+        RuntimeLog("[mem] NtQueryVirtualMemory 0x%08X -> base 0x%08X size 0x%X %s lr 0x%08X\n", addr, allocBase,
+            used ? allocBase + allocSize - page : 0x1000, used ? "commit" : "free", uint32_t(ctx.lr));
     ctx.r3.u64 = 0;
 }
 

@@ -46,7 +46,8 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   (AutoPressInit) so boot lines count. scratch/route_m1_ev.txt = 850:A, wait save read, +600:A, wait draws 1500,
   +90:START: in Benghazi at frame 1569, paused by 3500. scda_tests builds again (stubs for GuestAllocVirtualLow/
   GuestAllocTag*, XamUserWriteProfileSettings decl) and takes a name filter: scratch/build_tests.bat autopress.
-  OPEN: the full scda_tests run crashes (segfault) in the test after guest_heap_reuses_and_coalesces_freed_ranges.
+  scda_tests: all 187 pass (2026-12-03 ~12:30 AM: log reads of r1+88 with r1 = 0 crashed; stale Conviction image
+  constants in the loader/module tests). The runner prints "[ .. ] name" before each test.
 - DISC 2 FIXED (boot84, 2026-12-02 ~9:15 PM): the "hang" in disc-2 maps was a crash (watchdog dumps hid it):
   UGameEngine::vf155 (sub_8280A100) null file reader after the file manager's vtable+16 open (object 0x83F3FFBC,
   global 0x83E9776C). The file manager only opens files listed in _dvd.layout (the game's file table), and the

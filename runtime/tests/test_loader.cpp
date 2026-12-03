@@ -3,13 +3,13 @@
 #include <fstream>
 #include <image_loader.h>
 
-// Guest base with only the image range committed (0x82000000 + 0x18C0000).
+// Guest base with only the image range committed (0x82000000 + kImageSize).
 static uint8_t* GuestBase()
 {
     static uint8_t* base = []
     {
-        auto* b = (uint8_t*)VirtualAlloc(nullptr, 0x84000000ull, MEM_RESERVE, PAGE_NOACCESS);
-        VirtualAlloc(b + 0x82000000ull, 0x18C0000, MEM_COMMIT, PAGE_READWRITE);
+        auto* b = (uint8_t*)VirtualAlloc(nullptr, 0x100000000ull, MEM_RESERVE, PAGE_NOACCESS); // image ends at 0x84160000
+        VirtualAlloc(b + 0x82000000ull, kImageSize, MEM_COMMIT, PAGE_READWRITE);
         return b;
     }();
     return base;
@@ -18,7 +18,7 @@ static uint8_t* GuestBase()
 TEST(loader_accepts_disc_image)
 {
     std::string sha;
-    CHECK(LoadFlatImage(SCDA_ROOT "/assets/default.img", GuestBase(), &sha) == ImageLoadResult::Ok);
+    CHECK(LoadFlatImage(SCDA_ROOT "/assets/game/default.img", GuestBase(), &sha) == ImageLoadResult::Ok);
     CHECK_EQ(sha, std::string(SCDA_EXPECTED_IMAGE_SHA256));
     CHECK_EQ(GuestBase()[0x82000000], 'M'); // PE "MZ"
 }
@@ -30,7 +30,7 @@ TEST(loader_rejects_foreign_image)
     std::filesystem::create_directories(tmp.parent_path());
     {
         std::ofstream f(tmp, std::ios::binary);
-        std::vector<char> z(0x18C0000);
+        std::vector<char> z(kImageSize); // right size, wrong contents
         f.write(z.data(), z.size());
     }
     std::string sha;
