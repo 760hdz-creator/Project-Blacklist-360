@@ -6,6 +6,18 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
 ## RESUME HERE (2026-12-02 ~7:15 PM): hub load OOM = Gear holds ~1 GB; workaround in test
+- BOOT INTO ANY LEVEL (boot81-83, 2026-12-02 ~9:30 PM): the checkpoint header of sc6_save.sav names the map
+  (u8 len incl NUL + "S_KOB\0" at 0x39D), no checksum over it. tools/save_map.py SRC DST MAP copies a snapshot
+  with another map: "RESUME AT CHECKPOINT" then loads that level from its start. Run:
+  python -I tools/save_map.py scratch/saves/m1_start scratch/saves/map_S_BAD S_BAD
+  sh tools/save_run.sh 81 map_S_BAD route_m1.txt 600 3000   (route_m1 = 850:A,2500:A)
+  boot81 S_BAD = "INSURGENT STRONGHOLD", drone sniper section in game at frame 3000 (~102 s).
+  DISC-2 MAPS HANG: S_QOD ("SPECIAL MISSIONS HQ", boot82) and S_DET ("DETENTION FACILITY", boot83) show the
+  resume prompt, then after A no map file opens and frames stop before 3500. Disc-1 maps (bundles in game_d1):
+  S_AFB S_BAD S_CHE S_CON S_KOB S_NOU. Disc-2: S_AIR S_BLO S_DET S_FRE S_FUE S_PAL S_QOD. Lead: Campaign Part
+  2 is probably expected as a content package (SC6DLC:\ mount, nsNetCRM::StateEnumeratePackages, "%d.txt";
+  "enumerate device 0 type 2 -> 0 items"; the 3 GB STFS in Content/0000000000000000/555308B6/00000002 never
+  enumerated). This is the disc-2 job and blocks missions after the disc swap.
 - SAVE SHORTCUT (boot78-80, 2026-12-02 ~8:30 PM): the game deletes SC6:\sc6_lock.sav after each save via
   NtSetInformationFile class 13 (FileDispositionInformation), which was unhandled, so the lock stayed and every
   boot treated the save as interrupted (SELECT DIFFICULTY, new game). Now delete-on-close (fs.cpp, refused under
