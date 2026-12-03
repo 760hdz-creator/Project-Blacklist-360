@@ -188,6 +188,9 @@ struct CubeMapData
     uint cubeMapIndex;
 };
 
+// Xenos cube: x = T, y = S, z = 2 * major axis (signed), w = face (Xenia kCube; ties Z > Y > X). The
+// fetch samples the saved direction, so w is our direction index instead of the face. Shaders read T/S/ma
+// too (Blacklist's water: register LOD = max(T, c)), so they must hold the hardware values.
 float4 cube(float4 value, inout CubeMapData cubeMapData)
 {
     uint index = cubeMapData.cubeMapIndex;
@@ -197,7 +200,21 @@ float4 cube(float4 value, inout CubeMapData cubeMapData)
     else
         cubeMapData.cubeMapDirections[1] = value.xyz;
     ++cubeMapData.cubeMapIndex;
-    return float4(0.0, 0.0, 0.0, index);
+    float3 d = value.xyz, a = abs(d);
+    float t, sc, ma;
+    if (a.z >= a.x && a.z >= a.y)
+    {
+        t = -d.y; sc = d.z < 0.0 ? -d.x : d.x; ma = d.z;
+    }
+    else if (a.y >= a.x)
+    {
+        t = d.y < 0.0 ? -d.z : d.z; sc = d.x; ma = d.y;
+    }
+    else
+    {
+        t = -d.y; sc = d.x < 0.0 ? d.z : -d.z; ma = d.x;
+    }
+    return float4(t, sc, 2.0 * ma, index);
 }
 
 float4 dst(float4 src0, float4 src1)
