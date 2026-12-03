@@ -6,6 +6,17 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
 ## RESUME HERE (2026-12-02 ~7:15 PM): hub load OOM = Gear holds ~1 GB; workaround in test
+- HOST CRASH 2026-12-02 ~10:30 PM was vjoy.sys 2.1.9 (BSOD 0x3B, also 11/14), hit through SDL_Init opening HID
+  devices during a test run. vJoy disabled on the host; SCDA_AUTOPRESS runs no longer start SDL (4ee782f).
+- GEARTRACK (boot89-91, 2026-12-02 ~11 PM): SCDA_GEARTRACK=1 hooks the Gear manager (object 0x841027C0, vtable
+  0x823E7CB0; wrapper vtable 0x823E7C70 forwards to this+8): +4 malloc(mgr,heap,size,alloc) sub_824DB1F0,
+  +8 aligned malloc sub_824DB208 (alloc r7), +12 realloc(mgr,ptr,size,alloc) sub_824DB228, +16 sub_824DB240,
+  +20 free(mgr,heap,ptr,alloc) sub_824DB258. Result boot90 mission 1: Gear-level live 145 MB (allocators
+  40151460 97 MB, 40151700 32 MB) while the page provider (tag 824CCC8C) holds 566 MB. So ~420 MB is pages Gear
+  keeps after its own frees. boot91 SCDA_TRACE_MEM=1: 820 MB of fresh VM allocations never MEM_RELEASEd, mostly
+  576/640/704/320 KB regions of type 0x20903000 (large pages, top-down; our heap hands them out ascending), and
+  416 MEM_DECOMMIT frees (our NtFreeVirtualMemory zeroes but still counts decommitted pages as allocated).
+  PersistData churn 267 MB / 416 ~= 640 KB = the live chunk sizes. Checking: decommitted vs committed bytes.
 - MEMORY ROOT CAUSE NARROWED (memtrack, boot86-88, 2026-12-02 ~10:00 PM): SCDA_MEMTRACK=1 hooks the engine heap
   allocator (object 0x83E11C14, vtable 0x8206423C: +0 malloc sub_8275E178(this,size,0,align,tag), +4 realloc
   sub_8275E3C0, +8 free sub_8275E5D8 -> Gear free sub_824DACA0(4,ptr,0,0); malloc <=512 B -> small allocator
