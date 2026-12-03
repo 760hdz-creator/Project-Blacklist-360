@@ -64,7 +64,7 @@ struct InputSettings
 
 struct UpdateSettings
 {
-    bool checkOnStart = true; // [Update] CheckOnStart: ask GitHub for the latest release at startup
+    bool checkOnStart = true; // [Update] CheckOnStart: ask the forge for the latest release at startup (release builds)
     std::string repo;         // [Update] Repo=owner/name: overrides the build's repository (testing)
 };
 

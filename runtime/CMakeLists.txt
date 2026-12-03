@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(TCSCCRecomp VERSION 0.0.1 LANGUAGES CXX C)
+# The release number: VERSION at the repo root (release tag v<number>; the in-game updater and the
+# launcher compare it with the forge's latest release).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" BL_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION")
+project(BlacklistRecomp VERSION ${BL_VERSION} LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,8 +37,11 @@ else()
     add_library(scda_xma STATIC src/xma_null.c)
 endif()
 
-# This build's version (F1 menu > Update compares it with the latest GitHub release of SCDA_UPDATE_REPO).
-set(SCDA_UPDATE_REPO "" CACHE STRING "GitHub owner/name the update check asks" FORCE)
+# Update check (F1 menu > Update): the latest release of SCDA_UPDATE_REPO on the forge
+# (git.8gramlabs.com). Only release builds (BL_RELEASE_BUILD=ON, what the installer build uses)
+# check at startup; dev builds check only when asked in the menu.
+set(SCDA_UPDATE_REPO "8gramlabs/Project-Blacklist-360" CACHE STRING "Forge owner/name the update check asks" FORCE)
+option(BL_RELEASE_BUILD "Release build: update check at startup" OFF)
 
 # SDL3 (zlib): native PlayStation / Switch / other gamepads (src/pad.cpp), linked static so an
 # update that replaces scda.exe alone carries it. Source: external/SDL (github.com/libsdl-org/SDL
@@ -158,5 +165,5 @@ add_test(NAME scda_tests COMMAND scda_tests)
 # XenosRecomp fork (MIT): fmt header-only from XenonRecomp's thirdparty.
 foreach(t scda scda_tests)
     target_include_directories(${t} PRIVATE "${XENON_ROOT}/thirdparty/fmt/include")
-    target_compile_definitions(${t} PRIVATE FMT_HEADER_ONLY SCDA_VERSION="${PROJECT_VERSION}" SCDA_UPDATE_REPO="${SCDA_UPDATE_REPO}")
+    target_compile_definitions(${t} PRIVATE FMT_HEADER_ONLY SCDA_VERSION="${PROJECT_VERSION}" SCDA_UPDATE_REPO="${SCDA_UPDATE_REPO}" SCDA_RELEASE_BUILD=$<BOOL:${BL_RELEASE_BUILD}>)
 endforeach()

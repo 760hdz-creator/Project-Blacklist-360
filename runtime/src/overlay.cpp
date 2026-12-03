@@ -479,18 +479,41 @@ void UpdateTab()
                            st.title.c_str());
         break;
     case S::NoReleases: ImGui::TextUnformatted("Latest release: none published yet."); break;
-    case S::Failed: ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "Check failed: %s", st.error.c_str()); break;
+    case S::Failed: ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "Update failed: %s", st.error.c_str()); break;
+    case S::Downloading:
+        if (st.total)
+            ImGui::Text("Downloading %s: %.1f of %.1f MB", st.latest.c_str(), st.done / 1048576.0, st.total / 1048576.0);
+        else
+            ImGui::Text("Downloading %s: %.1f MB", st.latest.c_str(), st.done / 1048576.0);
+        break;
+    case S::Installing: ImGui::TextUnformatted("Installing: the game closes and starts again."); break;
+    }
+    if (st.state == S::Available && !st.notes.empty())
+    {
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
+        ImGui::TextUnformatted(st.notes.c_str());
+        ImGui::PopTextWrapPos();
     }
     ImGui::Spacing();
-    ImGui::BeginDisabled(st.state == S::Checking);
+    const bool busy = st.state == S::Checking || st.state == S::Downloading || st.state == S::Installing;
+    ImGui::BeginDisabled(busy);
+    if (st.state == S::Available && !st.assetUrl.empty())
+    {
+        if (ImGui::Button("Download and install"))
+            updater::Install();
+        ImGui::SameLine();
+    }
     if (ImGui::Button("Check for updates"))
         updater::Check();
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button(st.state == S::Available ? "Download from the release page" : "Open the releases page"))
+    if (ImGui::Button("Open the releases page"))
         updater::OpenReleasePage();
     ImGui::Spacing();
-    ImGui::TextDisabled("Releases: github.com/%s", updater::Repo().c_str());
+    if (st.state == S::Available && !st.assetUrl.empty())
+        ImGui::TextDisabled("Installing closes the game: save first. Game data, settings and saves stay.");
+    ImGui::TextDisabled("Releases: %s", updater::ReleasePageUrl().c_str());
 }
 
 void Menu()
@@ -566,7 +589,7 @@ void Menu()
 bool ToastVisible()
 {
     const updater::State st = updater::Get().state;
-    if (st == updater::State::Idle || st == updater::State::Checking || !ProfileSignedIn())
+    if (st == updater::State::Idle || st == updater::State::Checking || st == updater::State::NoReleases || !ProfileSignedIn())
         return false;
     if (!g_toastStarted)
     {
@@ -767,8 +790,8 @@ void OverlayAttach(D3D11Renderer& renderer, HWND hwnd, const DisplaySettings& se
         g_open = true;
         SetInputBlocked(true);
     }
-    // Scripted runs skip the check (no GitHub calls from soak tests) unless SCDA_UPDATE_CHECK is set.
-    if ((LoadUpdateSettings(SettingsPath()).checkOnStart && !getenv("SCDA_AUTOPRESS") && !getenv("SCDA_NO_UPDATE_CHECK")) || getenv("SCDA_UPDATE_CHECK"))
+    // Release builds only; scripted runs skip it (no forge calls from soak tests) unless SCDA_UPDATE_CHECK is set.
+    if (updater::CheckAtStartup())
         updater::Check();
     renderer.SetOverlay([]
     {

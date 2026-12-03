@@ -20,3 +20,16 @@ TEST(updater_json_string)
     CHECK_EQ(updater::JsonString(json, "body"), std::string());
     CHECK_EQ(updater::JsonString(json, "draft"), std::string()); // not a string
 }
+
+TEST(updater_find_asset)
+{
+    // Shape of a Forgejo releases/latest answer (trimmed).
+    const std::string json = R"({"id":7,"tag_name":"v0.2.0","name":"Second build","body":"Fixes.\r\nMore.","author":{"login":"x","full_name":"y"},
+        "assets":[{"id":1,"name":"BlacklistRecomp-0.2.0-Windows-x64.zip","size":10,"browser_download_url":"https://git.8gramlabs.com/a/zip"},
+                  {"id":2,"name":"BlacklistRecomp-Setup-0.2.0.exe","size":20,"browser_download_url":"https://git.8gramlabs.com/a/setup.exe"}]})";
+    CHECK_EQ(updater::FindAsset(json, "BlacklistRecomp-Setup", ".exe"), std::string("https://git.8gramlabs.com/a/setup.exe"));
+    CHECK_EQ(updater::FindAsset(json, "BlacklistRecomp-Linux", ".tar.gz"), std::string());
+    CHECK_EQ(updater::FindAsset(R"({"tag_name":"v1"})", "BlacklistRecomp-Setup", ".exe"), std::string());
+    CHECK_EQ(updater::JsonString(json, "body"), std::string("Fixes.\r\nMore."));
+    CHECK(updater::CompareVersions("0.1.0+abc123", "0.1.0") == 0);
+}
