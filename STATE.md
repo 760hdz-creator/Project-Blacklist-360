@@ -5,6 +5,18 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## SETTINGS (2026-12-03 ~2:30 PM): all F1 options work in Blacklist
+- FOV (571cc79): perspective builder sub_83247E78 (params +0 FOV radians, +12/+16 width/height); player view
+  from lr 8279E3AC / 8279E3E8 (75 deg). camera_trace.cpp scales tan(FOV/2); Ultrawide = Hor+ (k = aspect/16:9).
+  fov.cpp's Conviction controller hooks were dead (Conviction addresses); now no-ops. PresentViewport: 16:9 bars.
+- FrameRate=60 (1c5000c): vblank 120 Hz, 59.5 fps in S_FUE (boot217). Profile name (b0febfc): XamUserGetName +
+  XamUserGetSigninInfo from [Profile] Name.
+- Draw distance: NOT done. l3dOpt reflection (sub_8323F2A8) has lod (+681), lod_size_1/2 (+684/+688 = 20/40),
+  screen_cull_scale (+516 = 0); struct at [renderer+8392] (sub_832AD298). Scaling them changed nothing (boot219-223).
+  Other l3dOpt fields (offset): mirrors 610, godrays 514, ssao-pass 608, aniso 764, fxaa 956, distance-fade 504.
+- Sweep boot224 (aniso 16, FXAA, sharpening, VSync off, clean goggles, back faces, 60 fps, FOV 90) and boot225
+  (Scale 2, SMAA, NIS, Ultrawide 21:9, gamma): run clean, frames correct.
+
 ## RESUME HERE (2026-12-03 ~8:30 AM): MISSIONS AT 30 FPS; LIGHTING FIXED (sRGB display gamma); HD pack; all maps load
 - TOO DARK FIX (2edd995, boot152-162): VdGetCurrentDisplayGamma said type 2 (BT.709); the title then writes an
   sRGB -> BT.709 display ramp (128 -> 0.45, 16 -> 0.023) = dark on a PC monitor. Now type 1 (sRGB, Xenia default;

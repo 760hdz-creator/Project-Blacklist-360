@@ -107,6 +107,13 @@ The same frame in Benghazi with the standard textures (left) and the HD Texture 
 
 ### Recent progress (2026-12-01 to 12-03)
 
+- **PC display and graphics settings (F1 menu, all off or console-like by default).** Same set as the Conviction
+  recomp: internal resolution (1x to 4x, also 1.5x), anti-aliasing (FXAA or SMAA), image sharpening,
+  NVIDIA Image Scaling upscaler, texture sharpness, anisotropic filtering, brightness, field of view, a 60 fps
+  frame-rate cap (the console's is 30), Ultrawide (more of the scene at the sides of a 21:9 window instead of
+  black bars), and a profile name. A window that is not 16:9 now shows the picture at 16:9 with bars instead of
+  stretching it. There is no draw-distance setting: the game's own detail-switch settings had no visible effect.
+
 - **HDR output (optional, off by default).** On a display with Windows "Use HDR" turned on, F1 > Display >
   HDR output switches the window to an HDR (scRGB) picture. The game's picture sits at a paper-white level you
   choose (default 200 nits), and its brightest parts (fire, lights, bright sky) are stretched up to the peak you
