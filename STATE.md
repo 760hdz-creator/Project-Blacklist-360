@@ -28,6 +28,10 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   pyramid level 0, so u spanned 1216 columns: depth stretched 1.3% and columns 1184-1199 read unwritten texels
   1200-1215 (meshes 9c447/3c81 passed the depth test there). Now a top-left crop (DepthLevel0Crop);
   SCDA_NO_DEPTH_CROP=1 = old. Found with SCDA_PIXEL_WATCH (boot69/71) + SCDA_TRACE_RESOLVE (boot70).
+- MISSION 1 WALK (boot74, route74.txt): 53000-74600 (~21600 frames, 5400 s timeout) in the Benghazi market,
+  no crash, no hang; Sam walks alleys/stairs/square (out/shots74/grid.png). Guest memory flat at 1183 MB the
+  whole mission (no in-mission leak). Open: 1129 ffmpeg xma2 errors ("broken frame: channel len >
+  samples_per_frame", "Reserved bit", "would have to skip N bits") -> audio check next.
 - boot67 (2026-12-03 ~2 PM): WALKING WORKS in mission 1. Route file scratch/route67.txt (boot66 route; briefing
   presses 45000,45600,46300,47500,49500 + LY/RX/LX stick segments from 55000). out/shots67/fgrid.png: Sam walks
   the market alley, into the guarded square, down stairs, along a wall; no crash to frame 61200. Next: longer walk.
