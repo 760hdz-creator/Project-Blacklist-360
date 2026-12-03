@@ -5,7 +5,10 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## RESUME HERE (2026-12-02 ~11:30 PM): MEMORY ROOT CAUSE FIXED (NtQueryVirtualMemory)
+## RESUME HERE (2026-12-03): HD TEXTURE PACK MOUNTS; memory root cause fixed (NtQueryVirtualMemory)
+- NEXT: breadth: walk mission 1 further / other missions from saves (tools/save_map.py), speed (~70 GPU round
+  trips per frame), remove the unused low-heap fallback (681dfb3), port the NtQueryVirtualMemory fix to the
+  shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime).
 - FIX (boot93): Gear's allocator is dlmalloc (malloc_state at allocator+44; malloc sub_824CEB40, free sub_824CF028).
   Freeing a large mmapped chunk calls munmap sub_824CD278, which first queries the region through the page
   provider (sub_824CCEA0 -> XAPI VirtualQuery -> NtQueryVirtualMemory) and returns -1 (block kept, pages never
@@ -17,25 +20,18 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   SCDA_TITLE_MEM_MB=512: prologue -> Paladin -> mission 1 at frame 53000, peak guest title 386 MB, 0 budget
   refusals, 0 "main heap full" fallbacks, 0 fatals. The low-heap fallback (681dfb3) never fires now; it can be
   removed later. Same stub likely in the shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime): check.
-- HD TEXTURE PACK (2026-12-03 ~1:30 AM, boot95-98, PARTIAL): tools/stfs/tu_extract.exe now also extracts
-  content packages (type 2) + <name>.header (XCONTENT_DATA, display name from STFS 0x411). Extracted the disc 2
-  pack to assets/game/content_packages/00000002/EE6AD050002B5EEB981B7E5A0F7F7B6F90F85B8855 (45 HD streams
-  Default\UMDs\*.asstrm, 3 GB; run by hand, disc_merge.py does not do it yet). content.cpp lists/opens
-  <game>\content_packages read-only (42-char names allowed). Result: the probe sub_8296E338 enumerates type 2,
-  mounts SC6DLC, finds \Default\UMDs\S_AFB_Global_00_strm_m.asstrm and registers the package (singleton
-  [0x83F990FC] vtable 0x820744C8 +228 sub_8280C848 stores name at 0x840174C8, device at 0x840174C0). But the
-  game still loads .ass: the file manager (0x83F3FFBC, open sub_8250C5C0) redirects ".asstrm" names to its
-  package root this+312/316, which stays empty (SCDA_TRACE_FILEMGR=1: "UMDs\Blacklist.asstrm ... package root
-  length 0"). The root is set by the HDD-install manager: sub_8271E220 / sub_8271E380 (fn tables 0x8205DFA0,
-  0x82403B10) re-enumerate type 2, find the registered pack (sub_8271DBC0) and XamContentCreate it as root
-  "HDD_INSTALL", gated by install-state checks (singleton vt+316 == 2, vt+312, this vt+28).
-  boot99 (SCDA_TRACE_FILEMGR=1 also logs [install] calls): sub_8271E220 / sub_8271E380 are NEVER called at boot
-  or mission load. (0x82403B10 is only .pdata.) They are virtuals of the install manager (object 0x40A70010,
-  vtable 0x8205DEB8): sub_8271E380 = +184, sub_8271E220 = +232, sub_8271E0F8 = +212. +184 is called only from
-  the manager's command dispatcher sub_82721100 (a switch over queued commands, cases at 0x827213A4/0x827213C8),
-  so the HDD_INSTALL mount runs only when something queues that command: probably the disc-2 / install flow or
-  a menu action, which never happens with the merged discs. NEXT: find who queues the +184 command (the
-  dispatcher's case value -> writers of that command), then either drive it or queue it at boot.
+- HD TEXTURE PACK WORKS (2026-12-03, boot101-102). Pack extracted by tools/stfs/tu_extract.exe to
+  assets/game/content_packages/00000002/EE6AD050002B5EEB981B7E5A0F7F7B6F90F85B8855 (now also done by
+  tools/disc_merge.py, extract_content_packages). The game streams .asstrm from it only after install-manager
+  command 12 (queue at manager+28, entries 260 B, push sub_824DC850; poster sub_838D4AC8 via the package object's
+  vtable 0x820744C8 +224 sub_8280C8C8, which nothing ever calls statically) -> dispatcher sub_82721100 case 12/13
+  -> manager vt+184 sub_8271E380 -> vt+232 sub_8271E220 = XamContentCreate "HDD_INSTALL" + file manager package
+  root (this+312/316, length 13). runtime/src/filemgr_trace.cpp posts it once after the HD pack probe
+  sub_8296E338 returns (default on; SCDA_NO_HDPACK_MOUNT=1 = off). Posting it at the first package registration
+  (sub_8280C848, before sign-in) fails: vt+28 sub_8271CE90 gets user 0xFFFF -> 0. boot102 (m1_start save):
+  HDD_INSTALL mounted, Blacklist/S_KOB/... .asstrm open from the pack, frame 3000 sharper (docs/screens/
+  hd_texture_pack.jpg vs boot101), guest title 373 MB. PEC-Main.asstrm is not in the pack (0 entries; the game
+  falls back). Getters: install manager sub_8271FB70, package object sub_8271FB80 ([0x83F990FC]).
 - HOST CRASH 2026-12-02 ~10:30 PM was vjoy.sys 2.1.9 (BSOD 0x3B, also 11/14), hit through SDL_Init opening HID
   devices during a test run. vJoy disabled on the host; SCDA_AUTOPRESS runs no longer start SDL (4ee782f).
 - GEARTRACK (boot89-91, 2026-12-02 ~11 PM): SCDA_GEARTRACK=1 hooks the Gear manager (object 0x841027C0, vtable

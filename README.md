@@ -30,7 +30,7 @@ There is also a PS3 version of this project: [Project Blacklist](https://git.8gr
 
 ## Status
 
-**In-game.** (Updated 2026-12-02.) No release yet.
+**In-game.** (Updated 2026-12-03.) No release yet.
 
 What works today:
 
@@ -52,10 +52,11 @@ What works today:
 - **Both discs work.** They are merged into one game folder, so no disc swap is ever needed. Missions from disc
   2 load too: Detention Facility (tested from a save) plays its intro and Sam escorts the prisoner.
   Insurgent Stronghold (disc 1) also loads.
+- **The HD Texture Pack on disc 2 is used.** `tools/disc_merge.py` unpacks it, and the game streams its sharper
+  textures in place of the standard ones (set `SCDA_NO_HDPACK_MOUNT=1` to play without it).
 
 What doesn't work yet:
 
-- The optional HD texture pack on disc 2 is not loaded yet (the game runs with its standard textures).
 - Playing through the first mission has only just started: Sam walks through the Benghazi market, into the
   square and down the stairs without problems; the rest of the mission is untested.
 - Speed still needs work (about 70 round trips between the game and the graphics side every frame).
@@ -90,7 +91,15 @@ Insurgent Stronghold (drone sniper section) and Detention Facility, a disc 2 mis
 
 ![Detention Facility, Sam escorting the prisoner](docs/screens/disc2_detention.jpg)
 
-### Recent progress (2026-12-01 to 12-02)
+The same frame in Benghazi with the standard textures (left) and the HD Texture Pack (right):
+
+![Standard textures and HD Texture Pack](docs/screens/hd_texture_pack.jpg)
+
+### Recent progress (2026-12-01 to 12-03)
+
+- **HD Texture Pack.** Disc 2 carries it as a content package. The game finds it, but only switches its texture
+  streams to it after an "install" step that never runs when the two discs are merged. The runtime now
+  sends that one command after the game's own pack check, so the pack mounts and its textures stream.
 
 - **Disc 2 missions load.** The game only opens files listed in its file table (`_dvd.layout`), and each disc
   has its own. The merged folder had disc 1's table, so every disc 2 mission crashed while loading. The two

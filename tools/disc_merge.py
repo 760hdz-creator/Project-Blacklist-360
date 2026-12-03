@@ -152,6 +152,25 @@ def main():
         os.replace(merged, disc1_copy)
         subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "layout_merge.py"),
                         disc1_copy, os.path.join(parent, "disc_merge_conflicts", "disc2", lay1), merged], check=True)
+    extract_content_packages(out)
+
+
+def extract_content_packages(out):
+    """Disc 2's HD Texture Pack is an STFS content package (type 2) under Content/. The runtime reads it extracted:
+    <out>/content_packages/00000002/<package name> (+ <package name>.header), made by tools/stfs/tu_extract.exe."""
+    src = os.path.join(out, "Content", "0000000000000000", "555308B6", "00000002")
+    tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stfs", "tu_extract.exe")
+    if not os.path.isdir(src):
+        return
+    for name in sorted(os.listdir(src)):
+        pkg, dst = os.path.join(src, name), os.path.join(out, "content_packages", "00000002", name)
+        if not os.path.isfile(pkg) or os.path.isdir(dst):
+            continue
+        if not os.path.isfile(tool):
+            print(f"content package {name} not extracted: build tools/stfs (build.bat) and run this again")
+            continue
+        print(f"extracting content package {name} (HD Texture Pack) to {dst}")
+        subprocess.run([tool, pkg, dst], check=True, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

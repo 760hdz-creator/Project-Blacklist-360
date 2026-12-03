@@ -57,3 +57,48 @@ static void TraceCall(const char* name, PPCContext& ctx, uint8_t* base, void (*r
 PPC_FUNC(sub_8271E220) { TraceCall("mount sub_8271E220", ctx, base, __imp__sub_8271E220); }
 PPC_FUNC(sub_8271E380) { TraceCall("decide sub_8271E380", ctx, base, __imp__sub_8271E380); }
 PPC_FUNC(sub_8271D850) { TraceCall("sub_8271D850", ctx, base, __imp__sub_8271D850); }
+
+// Exit checks inside sub_8271E380: install manager vtable 0x8205DEB8 +28 (per-user state check, must be nonzero).
+extern "C" PPC_FUNC(__imp__sub_8271CE90);
+PPC_FUNC(sub_8271CE90) { TraceCall("check vt+28 sub_8271CE90", ctx, base, __imp__sub_8271CE90); }
+
+// HD Texture Pack mount (default; SCDA_NO_HDPACK_MOUNT=1 = off): nothing in the game ever calls the package object's vtable 0x820744C8 +224
+// (sub_8280C8C8), which posts install-manager command 12 (sub_838D4AC8 -> dispatcher sub_82721100 case 12 ->
+// manager vt+184 sub_8271E380 -> vt+232 sub_8271E220, the "HDD_INSTALL" mount that sets the file manager's
+// .asstrm package root). On a console that command presumably comes from the disc-2 / install flow. Here it is
+// posted once, right after the HD pack probe sub_8296E338 returns (the package registration vt+228 sub_8280C848
+// also runs before profile sign-in, where the decision's per-user check vt+28 gets user 0xFFFF and bails).
+// sub_8271E380 only keeps the flag byte (r6 of the case-12 call), so the two payload words are 0.
+extern "C" PPC_FUNC(__imp__sub_8280C848);
+extern "C" PPC_FUNC(__imp__sub_8296E338);
+PPC_FUNC(sub_8280C8C8);
+
+PPC_FUNC(sub_8280C848)
+{
+    const uint32_t self = ctx.r3.u32, name = ctx.r4.u32, lr = uint32_t(ctx.lr);
+    __imp__sub_8280C848(ctx, base);
+    if (getenv("SCDA_TRACE_FILEMGR"))
+        RuntimeLog("[install] package object 0x%08X registered name ptr 0x%08X lr 0x%08X\n", self, name, lr);
+}
+
+PPC_FUNC(sub_8296E338)
+{
+    __imp__sub_8296E338(ctx, base);
+    static const bool mount = getenv("SCDA_NO_HDPACK_MOUNT") == nullptr;
+    static bool posted = false;
+    const uint32_t self = GuestLoad32(0x83F990FC);
+    if (!mount || posted || self < 0x10000)
+        return;
+    posted = true;
+    const PPCRegister r3 = ctx.r3, r4 = ctx.r4, r5 = ctx.r5, r6 = ctx.r6;
+    RuntimeLog("[install] HD pack probe done (returned 0x%08X): posting command 12\n", r3.u32);
+    ctx.r3.u64 = self;
+    ctx.r4.u64 = 0;
+    ctx.r5.u64 = 0;
+    ctx.r6.u64 = 0;
+    sub_8280C8C8(ctx, base);
+    ctx.r3 = r3;
+    ctx.r4 = r4;
+    ctx.r5 = r5;
+    ctx.r6 = r6;
+}
