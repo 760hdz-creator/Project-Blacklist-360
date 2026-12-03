@@ -113,6 +113,12 @@ DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini)
             s.cleanGoggles = Truthy(value);
         else if (key == "drawbackfaces")
             s.drawBackFaces = Truthy(value);
+        else if (key == "framerate")
+        {
+            const int v = atoi(value.c_str());
+            if (v == 30 || v == 60)
+                s.frameRate = uint32_t(v);
+        }
         else if (key == "ultrawide")
             s.ultrawide = Truthy(value);
         else if (key == "fov")

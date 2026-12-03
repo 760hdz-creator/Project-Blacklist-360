@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <pad.h>
 #include <prompts.h>
+#include "interrupts.h"
 #include <fov.h>
 #include <runtime.h>
 #include "overlay.h"
@@ -88,6 +89,7 @@ void Apply(const DisplaySettings& s)
     g_renderer->SetGamma(float(s.gamma) / 100.0f);
     g_renderer->SetDrawBackFaces(s.drawBackFaces);
     g_renderer->SetUltrawide(s.ultrawide);
+    InterruptsSetVblankRate(s.frameRate >= 60 ? 120 : 60);
     g_renderer->SetHdr({ s.hdr, float(s.hdrPeakNits), float(s.hdrPaperWhiteNits) });
     SetFovOverride(float(s.fov));
 }
@@ -111,6 +113,8 @@ void Save(const DisplaySettings& before, const DisplaySettings& after)
         save("CleanGoggles", after.cleanGoggles ? "1" : "0");
     if (before.fov != after.fov)
         save("FOV", std::to_string(after.fov));
+    if (before.frameRate != after.frameRate)
+        save("FrameRate", std::to_string(after.frameRate));
     if (before.ultrawide != after.ultrawide)
         save("Ultrawide", after.ultrawide ? "1" : "0");
     if (before.drawBackFaces != after.drawBackFaces)
@@ -183,6 +187,12 @@ void DisplayTab(DisplaySettings& s)
     ImGui::Checkbox("Ultrawide", &s.ultrawide);
     Hint("In a window wider than 16:9, shows more of the scene at the sides instead of black bars. "
          "The HUD and menus are stretched to the window.");
+    int rate = s.frameRate >= 60 ? 1 : 0;
+    const char* const rates[] = { "30 (console)", "60" };
+    if (ImGui::Combo("Frame rate cap", &rate, rates, 2))
+        s.frameRate = rate ? 60 : 30;
+    Hint("Raises the game's 30 fps cap to 60. Game speed is unchanged (the game runs on wall time). Needs a fast "
+         "CPU and GPU; heavy scenes may run between 30 and 60. Not higher: the PC version's physics break above 60.");
     ImGui::Checkbox("Clean goggles", &s.cleanGoggles);
     Hint("Night, thermal and EMF vision without the scanlines and noise.");
     const bool hdrDisplay = g_renderer->HdrDisplay();
