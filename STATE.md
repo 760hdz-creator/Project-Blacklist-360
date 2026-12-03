@@ -43,7 +43,9 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   game (boot130-133 all show the prologue intro). Reach them through the SMI instead.
   Experiments stay off by default. HD pack mount now only when content_packages/00000002 has a pack folder
   (boot125 game_d1 without pack: no mount, mission renders; boot126 with pack: mounts).
-- NEXT: breadth: walk missions further, prologue fps recheck, port the NtQueryVirtualMemory fix to the
+- NEXT: breadth: walk missions further, prologue fps recheck, port the CP idle spin + wake/met-wait exit to
+  Project Zero and SCDA (both still idle with a bare Sleep(1) in command_processor.cpp, no spin; needs their boot
+  tests), port the NtQueryVirtualMemory fix to the
   shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime).
 - FIX (boot93): Gear's allocator is dlmalloc (malloc_state at allocator+44; malloc sub_824CEB40, free sub_824CF028).
   Freeing a large mmapped chunk calls munmap sub_824CD278, which first queries the region through the page
