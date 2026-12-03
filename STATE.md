@@ -12,8 +12,11 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   released) unless base == allocation base, committed, size <= block. NtQueryVirtualMemory was a failing stub, so
   every freed large block leaked. Now implemented (imports.cpp; SCDA_NO_QUERY_VM=1 = old stub). Mission 1 from the
   save at ~120 s: Gear pages 152 MB (was 566-1014), guest title 355 MB (was 769-1217), Gear freed 1061 MB of
-  1213. Mission renders normally (out/shots93/f3000.png). NOT YET VERIFIED: the Paladin hub load from a new game
-  (the original OOM, 2 of 3 runs) and whether the low-heap fallback workaround (681dfb3) can go.
+  1213. Mission renders normally (out/shots93/f3000.png).
+  VERIFIED (boot94, user OK'd one run): new game (fresh LOCALAPPDATA, shadercache only) full route_ab.txt with
+  SCDA_TITLE_MEM_MB=512: prologue -> Paladin -> mission 1 at frame 53000, peak guest title 386 MB, 0 budget
+  refusals, 0 "main heap full" fallbacks, 0 fatals. The low-heap fallback (681dfb3) never fires now; it can be
+  removed later. Same stub likely in the shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime): check.
 - HOST CRASH 2026-12-02 ~10:30 PM was vjoy.sys 2.1.9 (BSOD 0x3B, also 11/14), hit through SDL_Init opening HID
   devices during a test run. vJoy disabled on the host; SCDA_AUTOPRESS runs no longer start SDL (4ee782f).
 - GEARTRACK (boot89-91, 2026-12-02 ~11 PM): SCDA_GEARTRACK=1 hooks the Gear manager (object 0x841027C0, vtable

@@ -44,8 +44,9 @@ What works today:
   "Exit and launch mission" loads Safehouse: Sam is in the Benghazi market at night with the objective "Reach
   CIA safehouse". It runs at about **19 frames per second** there. A 37-minute test run from boot to here
   (prologue, Paladin, briefing, mission) finished with no crash.
-- From the Paladin on, this needs a memory workaround for now (see below); the last four test runs got
-  through with it.
+- **Memory now fits a real console.** A new game from the prologue to the first mission stays under 400 MB,
+  and it was tested with a hard 512 MB limit (the Xbox 360's total): no allocation was refused. It used to need
+  about 1.2 GB, and loading the Paladin often ran out of memory.
 - **Saves work.** The game saves at checkpoints, and on the next start it offers "Resume at checkpoint", which
   puts Sam back in the mission about two minutes after boot.
 - **Both discs work.** They are merged into one game folder, so no disc swap is ever needed. Missions from disc
@@ -54,12 +55,6 @@ What works today:
 
 What doesn't work yet:
 
-- The game uses far more memory than an Xbox 360 has (about 1 GB in its main pool by the time the SMI is open,
-  where a console has 512 MB in total). It is not the prologue's leftovers: a mission loaded straight from a
-  save uses about as much. For now the PC side simply gives it more room; without that, loading the Paladin ran
-  out of memory in 2 of 3 runs. Tracking every allocation shows the game itself only holds about 135 MB in
-  the first mission; the engine's allocator (Gear) takes new memory for every big loading buffer instead of
-  reusing the one just freed. Why it does that here is being worked on.
 - The optional HD texture pack on disc 2 is not loaded yet (the game runs with its standard textures).
 - Playing through the first mission has only just started: Sam walks through the Benghazi market, into the
   square and down the stairs without problems; the rest of the mission is untested.
@@ -121,7 +116,11 @@ Insurgent Stronghold (drone sniper section) and Detention Facility, a disc 2 mis
 - **Audio.** The game drives the Xbox 360 audio chip directly; those commands now reach our audio decoder.
 - **Memory reporting.** The free memory the game is told about now matches a real 512 MB console (it was copied
   from the Xenia emulator, 768 MB), and small memory requests use 4 KB pages like the console's. These are
-  correct, but they do not fix the Paladin load yet: the game still keeps the prologue's memory.
+  correct, but they did not fix the Paladin load on their own.
+- **Memory leak (the Paladin out-of-memory).** The engine's allocator gives a big block back to the system only
+  after asking the system about that block's memory region. That question (`NtQueryVirtualMemory`) was not
+  answered, so every big loading buffer the game freed (about 600 KB each, over a gigabyte in total) stayed
+  taken. With the answer in place the first mission needs about 355 MB instead of about 1.2 GB.
 
 ## How it's built
 
