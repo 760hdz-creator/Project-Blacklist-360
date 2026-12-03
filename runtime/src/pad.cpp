@@ -24,6 +24,13 @@ void SdlInit()
     if (tried)
         return;
     tried = true;
+    // Scripted test runs (SCDA_AUTOPRESS) press buttons themselves: no SDL, so a test run never opens
+    // the host's HID devices (a faulty virtual-joystick driver, vjoy.sys 2.1.9, bugchecked the PC twice).
+    if (getenv("SCDA_AUTOPRESS"))
+    {
+        RuntimeLog("[input] SCDA_AUTOPRESS set: XInput only, SDL not started\n");
+        return;
+    }
     if (!LoadInputSettings(SettingsPath()).sdlGamepads)
     {
         RuntimeLog("[input] [Input] PlayStationNative=0: XInput only\n");
