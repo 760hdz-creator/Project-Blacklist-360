@@ -107,6 +107,11 @@ The same frame in Benghazi with the standard textures (left) and the HD Texture 
 
 ### Recent progress (2026-12-01 to 12-03)
 
+- **Brightness fixed.** Every map looked too dark, with black shadows. The game asks the console what kind of
+  display it is connected to and sets its final colour curve to match. We said "TV" (BT.709), so it converted
+  each frame into a TV signal, which a PC monitor shows much darker. It is now told the display is sRGB, like
+  a PC monitor: frames are about twice as bright, and shadow detail is back (all 10 maps re-tested).
+
 - **30 fps in missions.** After each batch of drawing the game asks the graphics side to raise an interrupt,
   then waits until its interrupt handler has cleared a flag in memory. The graphics side, while idle, only
   checked for new commands and slept in 0.3 ms steps, so each of about 110 such round trips per frame cost
