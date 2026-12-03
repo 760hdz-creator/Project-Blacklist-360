@@ -42,6 +42,9 @@ static void HoldCursor(HWND hwnd, bool hold)
     g_cursorHeld = hold;
 }
 
+// Window mode at creation (WM_DPICHANGED: windowed resizes, borderless/fullscreen re-cover the monitor).
+static std::atomic<bool> g_windowed{ true };
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     // F1 or L3+R3 (kOverlayToggleMessage) opens and closes the Extra Settings menu (Esc closes it too);
@@ -74,6 +77,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     switch (msg)
     {
+    case WM_DPICHANGED:
+        // Moved to a monitor with another scale: windowed takes the size Windows suggests, borderless /
+        // fullscreen covers the new monitor.
+        if (g_windowed)
+        {
+            const RECT* r = reinterpret_cast<const RECT*>(lp);
+            SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        else
+        {
+            MONITORINFO mi{ sizeof(mi) };
+            if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi))
+                SetWindowPos(hwnd, nullptr, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
+                    mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        return 0;
     case WM_SIZE:
         g_resizeH = HIWORD(lp);
         g_resizeW = LOWORD(lp);
@@ -125,7 +144,8 @@ static void WindowThread(DisplaySettings s)
     RECT frame{ 0, 0, 0, 0 };
     AdjustWindowRect(&frame, style, FALSE);
     auto [cw, ch] = WindowClientSize(uint32_t(work.right - work.left - (frame.right - frame.left)),
-                                     uint32_t(work.bottom - work.top - (frame.bottom - frame.top)));
+                                     uint32_t(work.bottom - work.top - (frame.bottom - frame.top)), GetDpiForSystem());
+    g_windowed = s.mode == DisplaySettings::Windowed;
     // SCDA_WINDOW_SIZE=<w>x<h>: client size of a windowed run (aspect tests, e.g. 1680x720 = 21:9).
     if (const char* ws = getenv("SCDA_WINDOW_SIZE"); ws && s.mode == DisplaySettings::Windowed)
         if (unsigned w = 0, h = 0; sscanf(ws, "%ux%u", &w, &h) == 2 && w >= 320 && h >= 180)
@@ -367,10 +387,12 @@ static void RenderThread(DisplaySettings s)
         if (dumping || tracing)
         {
             const double busyMs = 1000.0 * double(busyTicks) / double(qpf.QuadPart);
-            RuntimeLog("[frame] %llu: drawn %u skipped %u resolved %u presented %s (present #%llu, %.1f s) render %.2f ms/frame %.2f us/draw\n",
+            RuntimeLog("[frame] %llu: drawn %u skipped %u resolved %u presented %s (present #%llu, %.1f s) render %.2f ms/frame %.2f us/draw"
+                       " (partials %llu, dropped %llu)\n",
                 (unsigned long long)frame.stats.frame, renderer.LastDrawn(), renderer.LastSkipped(), renderer.LastResolved(),
                 renderer.LastPresentedFrontbuffer() ? "frontbuffer" : "target", (unsigned long long)presents, (GetTickCount64() - startTick) / 1000.0,
-                busyFrames ? busyMs / double(busyFrames) : 0.0, busyDraws ? 1000.0 * busyMs / double(busyDraws) : 0.0);
+                busyFrames ? busyMs / double(busyFrames) : 0.0, busyDraws ? 1000.0 * busyMs / double(busyDraws) : 0.0,
+                (unsigned long long)Frames().Partials(), (unsigned long long)Frames().Dropped());
             busyTicks = busyDraws = busyFrames = 0;
         }
         if (GetTickCount() - lastTitle > 500)
@@ -413,9 +435,10 @@ static void RenderThread(DisplaySettings s)
     }
 }
 
-std::pair<uint32_t, uint32_t> WindowClientSize(uint32_t workW, uint32_t workH)
+std::pair<uint32_t, uint32_t> WindowClientSize(uint32_t workW, uint32_t workH, uint32_t dpi)
 {
-    uint32_t w = 1280, h = 720;
+    // 1280x720 at 100% scale, larger on scaled displays (150% -> 1920x1080).
+    uint32_t w = std::max<uint32_t>(dpi, 96) * 1280 / 96 / 16 * 16, h = w * 9 / 16;
     if (w > workW || h > workH)
     {
         w = std::min(workW, workH * 16 / 9) / 16 * 16;

@@ -4564,9 +4564,59 @@ void D3D11Renderer::ApplyScale(float scale)
 
 static std::vector<uint32_t> ReadTarget(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* target);
 
+// SCDA_TRACE_PRESENT_COST=1: host time per Present section (partials and full frames apart), register
+// writes and draws per call, logged every 2 s (the 60 fps prologue spiral: ~70 partials per guest frame).
+namespace
+{
+struct PresentCost
+{
+    static inline const bool on = getenv("SCDA_TRACE_PRESENT_COST") != nullptr;
+    static inline double t[2][4]{};
+    static inline uint64_t calls[2]{}, regWrites[2]{}, draws[2]{}, fences[2]{}, resolves[2]{};
+    static inline ULONGLONG next = 0;
+    static double Now() { LARGE_INTEGER c, f; QueryPerformanceCounter(&c); QueryPerformanceFrequency(&f); return 1000.0 * double(c.QuadPart) / double(f.QuadPart); }
+    static void Report()
+    {
+        if (GetTickCount64() < next)
+            return;
+        next = GetTickCount64() + 2000;
+        for (int k = 0; k < 2; k++)
+            if (calls[k])
+                RuntimeLog("[pcost] %s: %llu calls, ms/call setup %.3f draws %.3f tail %.3f present %.3f; per call reg writes %llu draws %llu fences %llu resolves %llu\n",
+                    k ? "full" : "partial", (unsigned long long)calls[k], t[k][0] / calls[k], t[k][1] / calls[k], t[k][2] / calls[k], t[k][3] / calls[k],
+                    (unsigned long long)(regWrites[k] / calls[k]), (unsigned long long)(draws[k] / calls[k]), (unsigned long long)(fences[k] / calls[k]),
+                    (unsigned long long)(resolves[k] / calls[k]));
+        for (int k = 0; k < 2; k++)
+        {
+            for (double& v : t[k]) v = 0;
+            calls[k] = regWrites[k] = draws[k] = fences[k] = resolves[k] = 0;
+        }
+    }
+};
+}
+
 void D3D11Renderer::Present(const Frame& frame)
 {
     BL_ZONE("render frame");
+    const int costKind = frame.partial ? 0 : 1;
+    double costT = PresentCost::on ? PresentCost::Now() : 0.0;
+    auto costMark = [&](int section)
+    {
+        if (!PresentCost::on)
+            return;
+        const double now = PresentCost::Now();
+        PresentCost::t[costKind][section] += now - costT;
+        costT = now;
+    };
+    if (PresentCost::on)
+    {
+        PresentCost::calls[costKind]++;
+        PresentCost::regWrites[costKind] += frame.regWrites.size();
+        PresentCost::draws[costKind] += frame.draws.size();
+        PresentCost::fences[costKind] += frame.fences.size();
+        PresentCost::resolves[costKind] += frame.resolves.size();
+        PresentCost::Report();
+    }
     // Lost back buffer (failed resize) or device: rebuild everything for the current size.
     if (!m_backBuffer)
     {
@@ -4674,6 +4724,7 @@ void D3D11Renderer::Present(const Frame& frame)
                 PrecompileShaders(blobs, cacheDir);
         }
         size_t next = 0, nextQuery = 0, nextFence = 0;
+        costMark(0);
         for (size_t i = 0; i <= std::min(frame.draws.size(), drawLimit); i++)
         {
             for (; next < frame.resolves.size() && frame.resolves[next].drawIndex <= i; next++)
@@ -4725,6 +4776,7 @@ void D3D11Renderer::Present(const Frame& frame)
                 }
             }
         }
+        costMark(1);
         ApplyRegisterWrites(frame, frame.regWrites.size()); // draws past SCDA_DRAW_LIMIT still wrote registers
         FlushPsExport(m_context, r);
         for (; nextFence < frame.fences.size(); nextFence++) // past SCDA_DRAW_LIMIT
@@ -4744,6 +4796,7 @@ void D3D11Renderer::Present(const Frame& frame)
         {
             g_frameDrawBase += frame.draws.size();
             m_context->Flush(); // the title waits for the host queries ended above
+            costMark(2);
             return;
         }
         // SCDA_TRACE_TEXHASH=1: texture checks and fully hashed guest bytes, every 100 presents.
@@ -4864,12 +4917,14 @@ void D3D11Renderer::Present(const Frame& frame)
     }
     if (m_hdrActive && m_swapRtv && m_canvasSrv && m_draw)
         HdrPass();
+    costMark(2);
     HRESULT hr;
     {
         BL_ZONE_C("present", BL_COLOR_PRESENT);
         hr = m_swapChain->Present(m_vsync ? 1 : 0, 0);
     }
     BL_FRAME();
+    costMark(3);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
     {
         printf("[d3d11] device lost (0x%08lX, reason 0x%08lX): recreating\n", (unsigned long)hr, (unsigned long)m_device->GetDeviceRemovedReason());
