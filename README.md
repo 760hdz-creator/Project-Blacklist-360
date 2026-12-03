@@ -107,6 +107,15 @@ The same frame in Benghazi with the standard textures (left) and the HD Texture 
 
 ### Recent progress (2026-12-01 to 12-03)
 
+- **HDR output (optional, off by default).** On a display with Windows "Use HDR" turned on, F1 > Display >
+  HDR output switches the window to an HDR (scRGB) picture. The game's picture sits at a paper-white level you
+  choose (default 200 nits), and its brightest parts (fire, lights, bright sky) are stretched up to the peak you
+  set (default 1000 nits). The game itself renders for an SDR TV, so this expands its finished image; set the
+  peak equal to paper white for no boost.
+
+- **Keyboard, mouse and controller remapping.** F1 > Controls: every action can be rebound to a key or mouse
+  button, and controller buttons can be swapped or turned off.
+
 - **Brightness fixed.** Every map looked too dark, with black shadows. The game asks the console what kind of
   display it is connected to and sets its final colour curve to match. We said "TV" (BT.709), so it converted
   each frame into a TV signal, which a PC monitor shows much darker. It is now told the display is sRGB, like

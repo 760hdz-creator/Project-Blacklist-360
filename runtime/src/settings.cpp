@@ -124,6 +124,20 @@ DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini)
             if (v >= 0 && v <= 100)
                 s.sharpening = uint32_t(v);
         }
+        else if (key == "hdr")
+            s.hdr = Truthy(value);
+        else if (key == "hdrpeak")
+        {
+            int v = atoi(value.c_str());
+            if (v >= 100 && v <= 10000)
+                s.hdrPeakNits = uint32_t(v);
+        }
+        else if (key == "hdrpaperwhite")
+        {
+            int v = atoi(value.c_str());
+            if (v >= 80 && v <= 500)
+                s.hdrPaperWhiteNits = uint32_t(v);
+        }
         else if (key == "upscaling")
         {
             for (int m = DisplaySettings::UpOff; m <= DisplaySettings::UpUltraPerformance; m++)

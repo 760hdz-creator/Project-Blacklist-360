@@ -26,6 +26,11 @@ struct DisplaySettings
     // [Display] Upscaling=Off|Native|Quality|Balanced|Performance|UltraPerformance: Off uses Scale;
     // the others pick Scale from the window height (UpscalingScale) and upscale to the window.
     enum Upscaling { UpOff, UpNative, UpQuality, UpBalanced, UpPerformance, UpUltraPerformance } upscaling = UpOff;
+    // HDR output ([Display] HDR=1, off by default): scRGB swapchain on an HDR display; the game's SDR
+    // image at HDRPaperWhite nits with highlights expanded up to HDRPeak nits (= paper white: none).
+    bool hdr = false;
+    uint32_t hdrPeakNits = 1000;      // [Display] HDRPeak=100..10000
+    uint32_t hdrPaperWhiteNits = 200; // [Display] HDRPaperWhite=80..500
 };
 
 // Internal resolution scale for an upscaling mode: the window height divided by the mode's ratio

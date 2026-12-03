@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <vector>
 #include <wrl/client.h>
+#include <dxgi1_6.h>
 #include <gpu/d3d11_renderer.h>
 #include <gpu/draw_state.h>
 #include <prompts.h>
@@ -76,6 +77,25 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target
     float4 c = sum / float(n.x * n.y);
     // Scan-out applies the ramp after the frontbuffer (and after scaling).
     return float4(Ramp(c.r, 0), Ramp(c.g, 1), Ramp(c.b, 2), c.a);
+}
+)HLSL";
+
+// HDR output (D3D11Renderer::Hdr): the finished SDR canvas into the FP16 scRGB swap chain buffer.
+// Gamma 2.2 decode (what an SDR PC monitor shows), luminance above k (linear 0.5) stretched with a
+// cubic so 1.0 reaches peak / paper white with slope 1 at k (mid tones unchanged), then x paper white /
+// 80 nits (scRGB 1.0 = 80 nits). Hue kept: the colour is scaled by the luminance ratio.
+static const char kHdrPs[] = R"HLSL(
+cbuffer C : register(b0) { float paperWhite; float peakRatio; float2 pad; };
+Texture2D t : register(t0);
+float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target
+{
+    float3 lin = pow(saturate(t.Load(int3(pos.xy, 0)).rgb), 2.2);
+    float y = dot(lin, float3(0.2126, 0.7152, 0.0722));
+    const float k = 0.5;
+    float x = saturate((y - k) / (1.0 - k));
+    float yo = y + (peakRatio - 1.0) * x * x * x;
+    lin *= y > 1e-5 ? yo / y : 1.0;
+    return float4(lin * (paperWhite / 80.0), 1.0);
 }
 )HLSL";
 
@@ -495,6 +515,8 @@ struct DrawResources
     // PostFx (kPostPs): its constants and two intermediate targets, (re)made at the size a pass needs.
     ComPtr<ID3D11PixelShader> postPs;
     ComPtr<ID3D11Buffer> postConstants;
+    ComPtr<ID3D11PixelShader> hdrPs; // kHdrPs, with hdrConstants (paper white, peak / paper white)
+    ComPtr<ID3D11Buffer> hdrConstants;
     struct PostTarget
     {
         ComPtr<ID3D11Texture2D> texture;
@@ -649,7 +671,8 @@ D3D11Renderer::D3D11Renderer() = default;
 void D3D11Renderer::ReleaseAll()
 {
     m_draw.reset();
-    Release(m_backBuffer);
+    ReleaseBackBufferViews();
+    m_hdrActive = false; // Init makes an SDR swap chain; ApplyHdrMode switches again
     Release(m_swapChain);
     Release(m_context);
     Release(m_device);
@@ -701,8 +724,155 @@ void D3D11Renderer::CreateBackBufferView()
     ID3D11Texture2D* tex = nullptr;
     if (SUCCEEDED(m_swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&tex)))
     {
-        m_device->CreateRenderTargetView(tex, nullptr, &m_backBuffer);
+        m_device->CreateRenderTargetView(tex, nullptr, m_hdrActive ? &m_swapRtv : &m_backBuffer);
         tex->Release();
+    }
+    if (!m_hdrActive || !m_swapRtv)
+        return;
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = m_width;
+    td.Height = m_height;
+    td.MipLevels = td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    td.SampleDesc.Count = 1;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    if (FAILED(m_device->CreateTexture2D(&td, nullptr, &m_canvas)) ||
+        FAILED(m_device->CreateShaderResourceView(m_canvas, nullptr, &m_canvasSrv)) ||
+        FAILED(m_device->CreateRenderTargetView(m_canvas, nullptr, &m_backBuffer)))
+        ReleaseBackBufferViews(); // next Present rebuilds the device
+}
+
+void D3D11Renderer::ReleaseBackBufferViews()
+{
+    Release(m_backBuffer);
+    Release(m_swapRtv);
+    Release(m_canvasSrv);
+    Release(m_canvas);
+}
+
+bool D3D11Renderer::HdrDisplay()
+{
+    static const bool force = getenv("SCDA_HDR_FORCE") != nullptr;
+    if (force)
+        return true;
+    const unsigned long long now = GetTickCount64();
+    if (m_swapChain && (m_hdrDisplayCheckedMs == 0 || now - m_hdrDisplayCheckedMs >= 2000))
+    {
+        m_hdrDisplayCheckedMs = now;
+        ComPtr<IDXGIOutput> output;
+        ComPtr<IDXGIOutput6> output6;
+        DXGI_OUTPUT_DESC1 desc{};
+        if (SUCCEEDED(m_swapChain->GetContainingOutput(&output)) && SUCCEEDED(output.As(&output6)) && SUCCEEDED(output6->GetDesc1(&desc)))
+            m_hdrDisplay = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+    }
+    return m_hdrDisplay;
+}
+
+void D3D11Renderer::ApplyHdrMode()
+{
+    const bool want = m_hdr.on && m_draw && m_draw->hdrPs && HdrDisplay();
+    static bool logged = false;
+    if (!logged && m_hdr.on)
+    {
+        logged = true;
+        RuntimeLog("[d3d11] HDR requested: shader %d display %d\n", m_draw && m_draw->hdrPs ? 1 : 0, HdrDisplay() ? 1 : 0);
+    }
+    if (want == m_hdrActive || !m_swapChain)
+        return;
+    m_context->ClearState();
+    ReleaseBackBufferViews();
+    m_context->Flush();
+    const DXGI_FORMAT format = want ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+    const DXGI_COLOR_SPACE_TYPE space = want ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    bool ok = SUCCEEDED(m_swapChain->ResizeBuffers(0, m_width, m_height, format, 0));
+    ComPtr<IDXGISwapChain3> sc3;
+    UINT support = 0;
+    if (ok && SUCCEEDED(m_swapChain->QueryInterface(IID_PPV_ARGS(&sc3))) &&
+        SUCCEEDED(sc3->CheckColorSpaceSupport(space, &support)) && (support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT))
+        ok = SUCCEEDED(sc3->SetColorSpace1(space));
+    else if (want)
+        ok = false;
+    if (!ok && want) // back to SDR
+    {
+        m_swapChain->ResizeBuffers(0, m_width, m_height, DXGI_FORMAT_R8G8B8A8_UNORM, 0);
+        if (sc3)
+            sc3->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+    }
+    m_hdrActive = ok && want;
+    RuntimeLog("[d3d11] HDR output %s%s\n", m_hdrActive ? "on (FP16 scRGB)" : "off", !ok && want ? " (display refused the scRGB swap chain)" : "");
+    if (!ok && want)
+        m_hdr.on = false; // until the menu sets it again
+    CreateBackBufferView();
+    if (m_draw)
+    {
+        m_draw->bound = false;
+        m_draw->srvShadow = false;
+        m_draw->stateDirty = m_draw->texDirty = true;
+    }
+}
+
+void D3D11Renderer::HdrPass()
+{
+    DrawResources& r = *m_draw;
+    ID3D11ShaderResourceView* nones[2] = {};
+    m_context->PSSetShaderResources(0, 2, nones);
+    m_context->OMSetRenderTargets(1, &m_swapRtv, nullptr);
+    r.bound = false; r.srvShadow = false;
+    D3D11_VIEWPORT vp{ 0, 0, float(m_width), float(m_height), 0, 1 };
+    m_context->RSSetViewports(1, &vp);
+    m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    m_context->IASetInputLayout(nullptr);
+    m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    m_context->OMSetDepthStencilState(nullptr, 0);
+    m_context->RSSetState(r.rasterizer.Get());
+    m_context->VSSetShader(r.blitVs.Get(), nullptr, 0);
+    m_context->GSSetShader(nullptr, nullptr, 0);
+    m_context->PSSetShader(r.hdrPs.Get(), nullptr, 0);
+    const float white = std::clamp(m_hdr.paperWhiteNits, 80.0f, 500.0f);
+    const struct { float paperWhite, peakRatio, pad[2]; } constants{ white, std::max(1.0f, m_hdr.peakNits / white), {} };
+    m_context->UpdateSubresource(r.hdrConstants.Get(), 0, nullptr, &constants, 0, 0);
+    m_context->PSSetConstantBuffers(0, 1, r.hdrConstants.GetAddressOf());
+    m_context->PSSetShaderResources(0, 1, &m_canvasSrv);
+    m_context->Draw(3, 0);
+    m_context->PSSetShaderResources(0, 2, nones);
+    // SCDA_HDR_PROBE=<present>: log that present's swap buffer in nits (mean, 99th percentile, max).
+    static const unsigned long long probeAt = getenv("SCDA_HDR_PROBE") ? strtoull(getenv("SCDA_HDR_PROBE"), nullptr, 10) : 0;
+    if (probeAt && m_presented == probeAt)
+    {
+        ComPtr<ID3D11Resource> res;
+        m_swapRtv->GetResource(&res);
+        D3D11_TEXTURE2D_DESC td{};
+        ComPtr<ID3D11Texture2D> tex, staging;
+        if (SUCCEEDED(res.As(&tex)))
+            tex->GetDesc(&td);
+        td.Usage = D3D11_USAGE_STAGING;
+        td.BindFlags = 0;
+        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        td.MiscFlags = 0;
+        D3D11_MAPPED_SUBRESOURCE map;
+        if (tex && SUCCEEDED(m_device->CreateTexture2D(&td, nullptr, &staging)))
+        {
+            m_context->CopyResource(staging.Get(), tex.Get());
+            if (SUCCEEDED(m_context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map)))
+            {
+                std::vector<float> nits;
+                nits.reserve(size_t(td.Width) * td.Height);
+                for (uint32_t y = 0; y < td.Height; y++)
+                    for (uint32_t x = 0; x < td.Width; x++)
+                    {
+                        const uint16_t* p = (const uint16_t*)((const uint8_t*)map.pData + size_t(y) * map.RowPitch) + x * 4;
+                        nits.push_back((0.2126f * HalfToFloat(p[0]) + 0.7152f * HalfToFloat(p[1]) + 0.0722f * HalfToFloat(p[2])) * 80.0f);
+                    }
+                m_context->Unmap(staging.Get(), 0);
+                double sum = 0;
+                for (float n : nits)
+                    sum += n;
+                std::sort(nits.begin(), nits.end());
+                RuntimeLog("[hdr] present %llu swap %ux%u fmt %u: mean %.1f nits, p99 %.1f, max %.1f (paper white %.0f, peak %.0f)\n",
+                    (unsigned long long)m_presented, td.Width, td.Height, td.Format, sum / double(nits.size()), nits[nits.size() * 99 / 100],
+                    nits.back(), m_hdr.paperWhiteNits, m_hdr.peakNits);
+            }
+        }
     }
 }
 
@@ -733,6 +903,17 @@ bool D3D11Renderer::CreateDrawResources()
         {
             printf("[d3d11] post shader: %s\n", error.c_str());
             r->postPs.Reset();
+        }
+    }
+    {
+        // Optional: without it HDR output stays off.
+        auto hdr = CompileHlsl(kHdrPs, true, &error);
+        D3D11_BUFFER_DESC bd{ 16, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER };
+        if (hdr.empty() || FAILED(m_device->CreatePixelShader(hdr.data(), hdr.size(), nullptr, &r->hdrPs)) ||
+            FAILED(m_device->CreateBuffer(&bd, nullptr, &r->hdrConstants)))
+        {
+            printf("[d3d11] hdr shader: %s\n", error.c_str());
+            r->hdrPs.Reset();
         }
     }
     {
@@ -837,7 +1018,7 @@ void D3D11Renderer::Resize(uint32_t width, uint32_t height)
     m_height = height;
     // Views must be gone (ClearState + Flush release deferred references) before ResizeBuffers.
     m_context->ClearState();
-    Release(m_backBuffer);
+    ReleaseBackBufferViews();
     m_context->Flush();
     if (FAILED(m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0)))
         printf("[d3d11] ResizeBuffers failed\n");
@@ -4277,6 +4458,9 @@ void D3D11Renderer::Present(const Frame& frame)
         if (!m_hwnd || !Init(m_hwnd, m_width, m_height, m_vsync, m_scale, m_anisotropy))
             return;
     }
+    ApplyHdrMode();
+    if (!m_backBuffer)
+        return;
     // Counters cover the whole guest frame: its partial Frames plus the rest.
     // (A partial whose rest was dropped starts a new count: the next Frame has another number.)
     static uint64_t countedFrame = ~0ull;
@@ -4562,6 +4746,8 @@ void D3D11Renderer::Present(const Frame& frame)
             Dump(m_backDumpPath, tex.Get());
         m_backDumpPath.clear();
     }
+    if (m_hdrActive && m_swapRtv && m_canvasSrv && m_draw)
+        HdrPass();
     HRESULT hr;
     {
         BL_ZONE_C("present", BL_COLOR_PRESENT);

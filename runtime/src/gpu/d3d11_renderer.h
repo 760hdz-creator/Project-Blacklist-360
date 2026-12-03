@@ -62,6 +62,19 @@ public:
         float sharpness = 0.0f;
     };
     void SetPostFx(const PostFx& fx) { m_postFx = fx; }
+    // HDR output (F1 menu, off by default): on an HDR display the swap chain becomes FP16 scRGB; the
+    // finished SDR frame (menu included) is drawn into an FP16 canvas, then decoded (gamma 2.2), its
+    // highlights stretched from paper white up to the peak, and written at paperWhite nits.
+    struct Hdr
+    {
+        bool on = false;
+        float peakNits = 1000.0f;
+        float paperWhiteNits = 200.0f;
+    };
+    void SetHdr(const Hdr& hdr) { m_hdr = hdr; }
+    // The window's display is in HDR mode (Windows "Use HDR"); re-read every 2 s. SCDA_HDR_FORCE=1: yes.
+    bool HdrDisplay();
+    bool HdrActive() const { return m_hdrActive; }
     // Internal resolution scale (1-4), changed between guest frames: resolve copies are rescaled, EDRAM
     // targets rebuilt.
     void SetScale(uint32_t scale) { m_pendingScale = scale; }
@@ -82,6 +95,11 @@ public:
 
 private:
     void CreateBackBufferView();
+    void ReleaseBackBufferViews();
+    // Switches the swap chain between SDR and FP16 scRGB when the HDR setting or the display changes.
+    void ApplyHdrMode();
+    // HDR: the canvas (m_backBuffer) into the swap chain buffer.
+    void HdrPass();
     void ReleaseAll();
     bool CreateDrawResources();
     void ExecuteDraw(const DrawCall& d, const Frame& frame);
@@ -105,7 +123,15 @@ private:
     ID3D11Device* m_device = nullptr;
     ID3D11DeviceContext* m_context = nullptr;
     IDXGISwapChain* m_swapChain = nullptr;
+    // Where frames and the menu are drawn: the swap chain buffer, or with HDR active the FP16 canvas.
     ID3D11RenderTargetView* m_backBuffer = nullptr;
+    ID3D11RenderTargetView* m_swapRtv = nullptr;   // HDR active: the swap chain buffer
+    ID3D11Texture2D* m_canvas = nullptr;           // HDR active: FP16 canvas behind m_backBuffer
+    ID3D11ShaderResourceView* m_canvasSrv = nullptr;
+    Hdr m_hdr;
+    bool m_hdrActive = false;
+    bool m_hdrDisplay = false;
+    unsigned long long m_hdrDisplayCheckedMs = 0;
     std::unique_ptr<DrawResources> m_draw;
     bool m_vsync = true;
     uint32_t m_scale = 1, m_anisotropy = 1;

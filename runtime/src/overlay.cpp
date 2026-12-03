@@ -81,6 +81,7 @@ void Apply(const DisplaySettings& s)
     g_renderer->SetAnisotropy(s.anisotropy);
     g_renderer->SetCleanGoggles(s.cleanGoggles);
     g_renderer->SetDrawBackFaces(s.drawBackFaces);
+    g_renderer->SetHdr({ s.hdr, float(s.hdrPeakNits), float(s.hdrPaperWhiteNits) });
     SetFovOverride(float(s.fov));
 }
 
@@ -109,6 +110,12 @@ void Save(const DisplaySettings& before, const DisplaySettings& after)
         save("Sharpening", std::to_string(after.sharpening));
     if (before.upscaling != after.upscaling)
         save("Upscaling", UpscalingName(after.upscaling));
+    if (before.hdr != after.hdr)
+        save("HDR", after.hdr ? "1" : "0");
+    if (before.hdrPeakNits != after.hdrPeakNits)
+        save("HDRPeak", std::to_string(after.hdrPeakNits));
+    if (before.hdrPaperWhiteNits != after.hdrPaperWhiteNits)
+        save("HDRPaperWhite", std::to_string(after.hdrPaperWhiteNits));
 }
 
 std::string Resolution(uint32_t scale) { return std::to_string(1280 * scale) + "x" + std::to_string(720 * scale); }
@@ -154,6 +161,23 @@ void DisplayTab(DisplaySettings& s)
     Hint("Camera field of view in degrees; 75 is the game's own. Zoom (binoculars, sniper, cameras) keeps its own value.");
     ImGui::Checkbox("Clean goggles", &s.cleanGoggles);
     Hint("Night, thermal and EMF vision without the scanlines and noise.");
+    const bool hdrDisplay = g_renderer->HdrDisplay();
+    ImGui::BeginDisabled(!hdrDisplay && !s.hdr);
+    ImGui::Checkbox("HDR output", &s.hdr);
+    ImGui::EndDisabled();
+    Hint(hdrDisplay ? "Sends an HDR image to this display. The game's picture sits at the paper white level and its bright "
+                      "highlights are stretched toward the peak level. Set the peak to your display's maximum brightness."
+                    : "Your display is not in HDR mode. Turn on \"Use HDR\" in Windows display settings, then restart the game.");
+    if (s.hdr)
+    {
+        int peak = int(s.hdrPeakNits), white = int(s.hdrPaperWhiteNits);
+        if (ImGui::SliderInt("HDR peak brightness", &peak, 100, 10000, "%d nits", ImGuiSliderFlags_Logarithmic))
+            s.hdrPeakNits = uint32_t(std::clamp(peak, 100, 10000));
+        Hint("Brightest highlight the game may reach. Set it to your display's peak; set it equal to paper white for no highlight boost.");
+        if (ImGui::SliderInt("HDR paper white", &white, 80, 500, "%d nits"))
+            s.hdrPaperWhiteNits = uint32_t(std::clamp(white, 80, 500));
+        Hint("Brightness of the game's normal white, menus and HUD. 200 is a good start; raise it in a bright room.");
+    }
     // [General] Language (X_LANGUAGE id), saved at once, read at startup (GameLanguage).
     static const uint32_t ids[] = { 1, 4, 3, 6, 5 };
     const char* const languages[] = { "English", "French", "German", "Italian", "Spanish" };
