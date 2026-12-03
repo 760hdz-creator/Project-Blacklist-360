@@ -63,6 +63,13 @@ TEST(settings_post_processing_parsed)
     CHECK(bad.antiAliasing == DisplaySettings::AaOff && bad.sharpening == 0 && bad.upscaling == DisplaySettings::UpOff);
 }
 
+TEST(settings_texture_sharpness_parsed)
+{
+    CHECK_EQ(LoadDisplaySettings(Ini("[Display]\n")).textureSharpness, 0u);
+    CHECK_EQ(LoadDisplaySettings(Ini("[Display]\nTextureSharpness=2\n")).textureSharpness, 2u);
+    CHECK_EQ(LoadDisplaySettings(Ini("[Display]\nTextureSharpness=3\n")).textureSharpness, 0u);
+}
+
 TEST(upscaling_scale_from_window_height)
 {
     CHECK_EQ(UpscalingScale(DisplaySettings::UpOff, 2160, 3), 3u);
