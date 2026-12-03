@@ -1815,7 +1815,8 @@ static void AliasedClearColor(const RegisterFile& regs, float rgba[4])
     static const bool fixedZ = getenv("SCDA_ALIAS_FIXED_Z") != nullptr;
     const bool overwritten = !fixedZ && EdramOverwrittenByOther(regs);
     static int lastAuto = -1;
-    if (getenv("SCDA_TRACE_DEPTH_ALIAS") && int(overwritten) != lastAuto)
+    static const bool traceAlias = getenv("SCDA_TRACE_DEPTH_ALIAS") != nullptr;
+    if (traceAlias && int(overwritten) != lastAuto)
         RuntimeLog("[zalias] auto raw z %d at color %08X (owner base %03X)\n", int(overwritten), regs[kRegRbColorInfo], g_lastForeignOwner - 1);
     lastAuto = int(overwritten);
     if ((rawZ || overwritten) && !(regs[0x2206] & 0x20))
@@ -2011,7 +2012,8 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
         dd.DepthEnable = z.depthEnable;
         dd.DepthWriteMask = z.depthWrite ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO;
         dd.DepthFunc = D3D11_COMPARISON_FUNC(z.depthFunc);
-        if (getenv("SCDA_ZFUNC_ALWAYS")) // debug A/B: every depth test passes
+        static const bool zAlways = getenv("SCDA_ZFUNC_ALWAYS") != nullptr;
+        if (zAlways) // debug A/B: every depth test passes
             dd.DepthFunc = D3D11_COMPARISON_ALWAYS;
         dd.StencilEnable = z.stencilEnable;
         dd.StencilReadMask = z.readMask;
@@ -2521,7 +2523,8 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
 // unbinds an RTV whose resource is also bound as a shader resource).
 void D3D11Renderer::TraceOutputMerger(DrawResources& r)
 {
-    if (!getenv("SCDA_TRACE_STATE"))
+    static const bool traceState = getenv("SCDA_TRACE_STATE") != nullptr;
+    if (!traceState)
         return;
     int aliased = 0;
     if (r.boundTargets[0])

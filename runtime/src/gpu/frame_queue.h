@@ -308,7 +308,8 @@ public:
         m_open.stats.shaders = uint32_t(ShaderCacheSize());
         m_open.stats.frame = m_next++;
         AnswerLateQueriesLocked();
-        if (getenv("SCDA_TRACE_SNAP") && m_open.stats.frame % 100 == 0)
+        static const bool traceSnap = getenv("SCDA_TRACE_SNAP") != nullptr;
+        if (traceSnap && m_open.stats.frame % 100 == 0)
             RuntimeLog("[snap] frame %llu: skip %llu cmp %llu (%llu KB) diff %llu (%llu KB) keep-cmp %llu (%llu KB) copy %llu (%llu KB) "
                        "persisted %zu regs %zu draws %zu\n",
                 (unsigned long long)m_open.stats.frame, statSkip, statCmp, statCmpBytes >> 10, statDiff, statDiffBytes >> 10, statKeepCmp,

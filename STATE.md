@@ -22,6 +22,16 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   the SAME frame. Fast + correct needs real counts without the wait: e.g. a cache keyed by the guest query
   OBJECT (arg of GetData sub_82548FD8, if stable across frames), NOT by block (blocks rotate every ~39 frames).
   The glow also showed with FAKE_OCCLUSION alone (boot121 f6000): it is the "visible" answers, not the fences.
+  boot135 SCDA_TRACE_BLOCKFENCE=1 (runtime/src/fence_trace.cpp, per 10 s ~196 frames): BlockOnFence from
+  sub_82537228 (command buffer / ring space reserve) 5.0 s, from sub_82536F98 (plain fence wait, ~1/frame,
+  likely frame throttle) 4.2 s; blocking occlusion waits sub_832B0AD8 (callers sub_832B1DE8 / sub_832B1EA0,
+  results stored per owner object r27: type 1 -> owner+1020, 2 -> owner+56, 4 -> flag this+346) 4.1 s, ~12
+  per frame. Renderer thread only ~40% busy (48% waiting for work): the cost is guest <-> CP <-> renderer
+  handoff latency (~71 partial frames per frame), not draw cost. boot136: uncached getenv in per-draw paths
+  removed (was 3.9% of the renderer), fps unchanged 19.6. Idea: per-owner one-frame-late occlusion results
+  (hook sub_832B0AD8: owner = ctx.r27, type = [ctx.r31+4] for both callers; poll once, else last value).
+  Co-op / Grim maps (D_*, HUB) via save_map.py: names of another length break the save, the game starts a new
+  game (boot130-133 all show the prologue intro). Reach them through the SMI instead.
   Experiments stay off by default. HD pack mount now only when content_packages/00000002 has a pack folder
   (boot125 game_d1 without pack: no mount, mission renders; boot126 with pack: mounts).
 - NEXT: breadth: walk missions further, speed (~70 GPU round

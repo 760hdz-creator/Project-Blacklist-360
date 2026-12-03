@@ -19,6 +19,11 @@ constexpr uint32_t kStatusNoMemory = 0xC0000017, kStatusConflictingAddresses = 0
 #include <array>
 #include <map>
 #include <mutex>
+
+// Debug switches, read once (memory calls are hot).
+static bool TraceMem() { static const bool on = getenv("SCDA_TRACE_MEM") != nullptr; return on; }
+static bool NoLowHeap() { static const bool on = getenv("SCDA_NO_LOW_HEAP") != nullptr; return on; }
+static bool AllocAlign64K() { static const bool on = getenv("SCDA_ALLOC_ALIGN64K") != nullptr; return on; }
 namespace
 {
 std::mutex g_gearMutex;
@@ -117,8 +122,8 @@ SCDA_IMPORT(NtAllocateVirtualMemory)
                  // every request made Blacklist's thousands of 4 KB reservations waste ~60 KB each (campaign
                  // load 250 -> 688 MB, hub load out of memory). SCDA_ALLOC_ALIGN64K=1: old behaviour.
                  // 4 KB pages from the low heap (Xenia layout); SCDA_NO_LOW_HEAP=1: all from the main heap (old).
-                 !(addr = page == 0x1000 && !getenv("SCDA_NO_LOW_HEAP") ? GuestAllocVirtualLow(size, page)
-                                                                       : GuestAllocVirtual(size, getenv("SCDA_ALLOC_ALIGN64K") ? 0x10000 : page))))
+                 !(addr = page == 0x1000 && !NoLowHeap() ? GuestAllocVirtualLow(size, page)
+                                                                       : GuestAllocVirtual(size, AllocAlign64K() ? 0x10000 : page))))
     {
         ctx.r3.u64 = kStatusNoMemory;
         return;
@@ -127,7 +132,7 @@ SCDA_IMPORT(NtAllocateVirtualMemory)
         GearAttribute(ctx.r1.u32, size);
     GuestStore32(pBase, addr);
     GuestStore32(pSize, size);
-    if (getenv("SCDA_TRACE_MEM"))
+    if (TraceMem())
         RuntimeLog("[mem] alloc want 0x%08X size 0x%X type 0x%X -> 0x%08X\n", want, size, ctx.r5.u32, addr);
     ctx.r3.u64 = 0;
 }
@@ -174,7 +179,7 @@ SCDA_IMPORT(NtFreeVirtualMemory)
         uint64_t want = size ? (uint64_t(start) + size + 0xFFF) & ~0xFFFull : uint64_t(allocBase) + allocSize;
         end = uint32_t(want < uint64_t(allocBase) + allocSize ? want : uint64_t(allocBase) + allocSize);
     }
-    if (getenv("SCDA_TRACE_MEM"))
+    if (TraceMem())
         RuntimeLog("[mem] free 0x%08X-0x%08X type 0x%X\n", region, end, type);
     if (type & (kMemRelease | kMemDecommit))
         memset(GuestPtr(region), 0, end - region);
@@ -283,7 +288,7 @@ SCDA_IMPORT(MmQueryStatistics)
     GuestStore32(s + 24, kTotalPages - kKernelPages - avail);
     GuestStore32(s + 36, kImagePages);
     GuestStore32(s + 100, kTotalPages - 1);           // highest physical page
-    if (getenv("SCDA_TRACE_MEM"))
+    if (TraceMem())
         RuntimeLog("[mem] statistics used %u avail %u pages\n", used, avail);
     ctx.r3.u64 = 0;
 }

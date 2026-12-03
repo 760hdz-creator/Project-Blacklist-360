@@ -118,6 +118,7 @@ add_executable(scda
     src/xma_blacklist.cpp
     src/memtrack.cpp
     src/filemgr_trace.cpp
+    src/fence_trace.cpp
     src/imports_stubs.cpp
     scda.rc)
 # SCDA guest hooks (menu_hooks, travel_trace, audio_trace, wait_trace, xma_xaudio) are not built:
