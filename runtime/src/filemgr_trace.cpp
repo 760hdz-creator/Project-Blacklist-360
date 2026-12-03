@@ -48,6 +48,8 @@ static void TraceCall(const char* name, PPCContext& ctx, uint8_t* base, void (*r
     const uint32_t r3 = ctx.r3.u32, r4 = ctx.r4.u32, r5 = ctx.r5.u32, r6 = ctx.r6.u32, lr = uint32_t(ctx.lr);
     real(ctx, base);
     static int n = 0;
+    if (n == 0 && r3 >= 0x10000)
+        RuntimeLog("[install] object 0x%08X vtable 0x%08X\n", r3, GuestLoad32(r3));
     if (n++ < 200)
         RuntimeLog("[install] %s(0x%08X, 0x%08X, 0x%08X, 0x%08X) -> 0x%08X lr 0x%08X\n", name, r3, r4, r5, r6, ctx.r3.u32, lr);
 }
