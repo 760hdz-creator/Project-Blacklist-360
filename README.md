@@ -68,37 +68,39 @@ What doesn't work yet:
 
 ### What it looks like
 
-Frames the game itself saved during a test run (not screen captures), in the prologue:
+Frames the game itself saved during test runs (not screen captures). Each pair shows an older build on the
+left and the current one on the right, in the same place. The older frames are from before the brightness fix:
+the game was told it was connected to a TV, and a PC monitor showed its picture much too dark.
 
-![Prologue, the culvert](docs/screens/prologue_creek.jpg)
+The prologue (left: Sam further along the culvert; right: the start of gameplay, not the same spot):
 
-![Prologue, Sam by the rocks](docs/screens/prologue_rocks.jpg)
+![Prologue, before and now](docs/screens/prologue_compare.jpg)
 
 On the Paladin, after skipping the introduction:
 
-![Paladin, story scene](docs/screens/paladin_cutscene.jpg)
+![Paladin, story scene, before and now](docs/screens/paladin_cutscene_compare.jpg)
 
-![Paladin, Sam at the SMI](docs/screens/paladin_smi.jpg)
+![Paladin, Sam at the SMI, before and now](docs/screens/paladin_smi_compare.jpg)
 
 The SMI, with the first mission:
 
-![SMI, world map](docs/screens/smi_map.jpg)
+![SMI, world map, before and now](docs/screens/smi_map_compare.jpg)
 
-![SMI, first mission overview](docs/screens/smi_mission1.jpg)
+![SMI, first mission overview, before and now](docs/screens/smi_mission1_compare.jpg)
 
 The first mission, Safehouse (Benghazi):
 
-![Mission 1, Benghazi market](docs/screens/mission1_benghazi.jpg)
+![Mission 1, Benghazi market, before and now](docs/screens/mission1_benghazi_compare.jpg)
 
 Insurgent Stronghold (drone sniper section) and Detention Facility, a disc 2 mission:
 
-![Insurgent Stronghold, drone sniper view](docs/screens/insurgent_stronghold.jpg)
+![Insurgent Stronghold, drone sniper view, before and now](docs/screens/insurgent_stronghold_compare.jpg)
 
-![Detention Facility, Sam escorting the prisoner](docs/screens/disc2_detention.jpg)
+![Detention Facility, Sam escorting the prisoner, before and now](docs/screens/disc2_detention_compare.jpg)
 
-Ten more story missions, each about five minutes after loading from a save:
+Ten more story missions, each about five minutes after loading from a save (top: before, bottom: now):
 
-![Ten story missions in game](docs/screens/all_missions.jpg)
+![Ten story missions in game, before and now](docs/screens/all_missions_compare.jpg)
 
 The same frame in Benghazi with the standard textures (left) and the HD Texture Pack (right):
 
