@@ -11,6 +11,19 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   3000/6000/9000): ALL reach gameplay with HUD, 0 fatals, guest title 327-386 MB (out/sweep110_*.png,
   docs/screens/all_missions.jpg). With S_KOB/S_BAD/S_QOD earlier: all 13 story maps load. Frames 3000->9000
   take 100-300 s (S_BLO slowest, ~20 fps; cutscene-heavy ones capped at 30).
+- SPEED (boot120-123, 2026-12-03 ~3 AM, m1_start, fps = frames 3000->9000): default 19.6; SCDA_FAKE_OCCLUSION=1000
+  alone 19.6 (no change); FAKE_OCCLUSION=1000 + SCDA_CP_FENCES=1: 26.1, 0 fatals, BUT Sam's goggle glow shows
+  through his body (every query "visible"). boot122 SCDA_PROFILE=200:30: main thread 100% busy in D3D
+  BlockOnFence sub_82536EC8 (spins until GPU progress [device+11024] passes a fence; spin body sub_8253F018) and
+  GetData sub_82548FD8 (waits on the query's fence first), ~25% save/restgpr overhead; renderer 22 ms/frame. So
+  CPU and GPU time add up (51 ms/frame) because fences are written only when the renderer reaches them.
+  boot124 SCDA_FAST_QUERIES=1 + SCDA_CP_FENCES=1 (end answered "visible" at parse time, host count overwrites
+  the same generation later): 26.1 fps, 0 fatals, glow still in 2 of 5 frames -> the title reads each result in
+  the SAME frame. Fast + correct needs real counts without the wait: e.g. a cache keyed by the guest query
+  OBJECT (arg of GetData sub_82548FD8, if stable across frames), NOT by block (blocks rotate every ~39 frames).
+  The glow also showed with FAKE_OCCLUSION alone (boot121 f6000): it is the "visible" answers, not the fences.
+  Experiments stay off by default. HD pack mount now only when content_packages/00000002 has a pack folder
+  (boot125 game_d1 without pack: no mount, mission renders; boot126 with pack: mounts).
 - NEXT: breadth: walk missions further, speed (~70 GPU round
   trips per frame), remove the unused low-heap fallback (681dfb3), port the NtQueryVirtualMemory fix to the
   shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime).

@@ -455,6 +455,12 @@ static bool ExecutePacket(uint32_t h, const Pm4Payload& p, int depth, CpStats& s
             return true;
         }
         Frames().AddQuery(a, end);
+        // SCDA_FAST_QUERIES=1 (experiment, with SCDA_CP_FENCES=1): answer each end "fully visible" right
+        // here, so the title never waits for the renderer; the host query still runs and overwrites the
+        // block with the real count for the same generation when it completes.
+        static const bool fastQueries = getenv("SCDA_FAST_QUERIES") != nullptr;
+        if (fastQueries && end)
+            WriteOcclusionResult(a, OcclusionGeneration(a), kOcclusionFallbackSamples);
         if (traceQuery && end)
             RuntimeLog("[query] end %08X pending\n", a);
         BumpEpoch();

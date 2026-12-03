@@ -5,6 +5,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <runtime.h>
+#include <filesystem>
+#include <string>
+
+extern std::string g_gameDir;
 
 extern "C" PPC_FUNC(__imp__sub_8250C5C0);
 
@@ -90,6 +94,17 @@ PPC_FUNC(sub_8296E338)
     if (!mount || posted || self < 0x10000)
         return;
     posted = true;
+    // Only with an extracted pack (tools/disc_merge.py): without one there is nothing to mount.
+    std::error_code ec;
+    bool havePack = false;
+    for (auto it = std::filesystem::directory_iterator(std::filesystem::path(g_gameDir) / "content_packages" / "00000002", ec);
+         !ec && it != std::filesystem::directory_iterator(); it.increment(ec))
+        havePack |= it->is_directory(ec);
+    if (!havePack)
+    {
+        RuntimeLog("[install] HD pack probe done: no extracted pack in content_packages/00000002, not mounting\n");
+        return;
+    }
     const PPCRegister r3 = ctx.r3, r4 = ctx.r4, r5 = ctx.r5, r6 = ctx.r6;
     RuntimeLog("[install] HD pack probe done (returned 0x%08X): posting command 12\n", r3.u32);
     ctx.r3.u64 = self;
