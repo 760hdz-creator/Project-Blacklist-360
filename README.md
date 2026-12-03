@@ -36,7 +36,7 @@ What works today:
 
 - The game boots, plays the logos and the intro video, and reaches the menus and the difficulty select.
 - The first mission (the Guam prologue) loads and draws correctly, and Sam can move around. Audio is decoded (not yet checked by ear).
-- It runs at about **24 frames per second** in the prologue (the target is a steady 30).
+- It runs at **30 frames per second** in the prologue (the game's cap; 60 with the F1 frame-rate option).
 - "Skip Introduction" reaches the Paladin (the team's plane): the videos after the prologue, a story scene,
   then Sam at the mission table (the SMI). Using the SMI works: the screen calibration, the world map, the
   tutorial pop-up and the first mission's overview ("Safehouse", Benghazi) with its Start Briefing button.
@@ -65,7 +65,6 @@ What doesn't work yet:
 - Missions are tested only near their start: Sam walks through the Benghazi market, into the square and down
   the stairs without problems, and every other mission was checked for its first few minutes. Nothing has
   been played to the end yet.
-- The prologue's speed (about 24 fps) has not been measured again since the speed fix.
 
 ### What it looks like
 
@@ -106,6 +105,14 @@ The same frame in Benghazi with the standard textures (left) and the HD Texture 
 ![Standard textures and HD Texture Pack](docs/screens/hd_texture_pack.jpg)
 
 ### Recent progress (2026-12-01 to 12-03)
+
+- **60 fps fixed in heavy scenes, prologue at 30 fps.** With the 60 fps cap, the first level's gameplay showed
+  only about 3 frames per second: the game splits each frame into many small pieces while it waits for the
+  graphics side, and the frame queue counted each piece as a whole frame, so it threw finished frames away.
+  It now counts real frames: 51-57 fps there, nothing dropped. Game speed stays the same at 60 (the game runs on
+  the clock). At the normal 30 fps cap the prologue now holds 30 (it was about 24).
+- **Sharp on scaled displays.** On a screen with Windows scaling (for example 4K at 150%), Windows used to
+  stretch a smaller picture. The game now renders at the screen's real resolution.
 
 - **PC display and graphics settings (F1 menu, all off or console-like by default).** Same set as the Conviction
   recomp: internal resolution (1x to 4x, also 1.5x), anti-aliasing (FXAA or SMAA), image sharpening,

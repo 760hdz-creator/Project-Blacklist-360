@@ -5,6 +5,16 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-03 ~5 PM: prologue 30 fps, 60 fps fixed, cube(), DPI
+- Prologue gameplay 30.0 fps (boot226/236; was ~24). 60 fps game speed = wall time: S_FUE title card ~10 s at
+  both (boot227/228), boot logos/videos change at the same seconds (boot229/230).
+- 60 FPS BUG FIXED (f21f645): frame queue capped entries, not guest frames; prologue gameplay splits each frame
+  into ~70 partials -> whole frames dropped -> fallback query answers -> spiral (3 presents/s). Now 51-57 fps,
+  0 drops (boot241). SCDA_TRACE_PRESENT_COST=1 profiles Present. Ported to Conviction/SCDA by agent (see their STATE).
+- cube() returns hardware T/S/2ma (c12128e, translator v30): water register LOD now faithful; no visible change at night.
+- DPI aware (a689a9b, Conviction ce8893b): no stretched/blurry picture on scaled displays.
+- Bink videos at FrameRate=60 present at 120/s (interval 1 at 120 Hz vblank); speed unchanged.
+
 ## SETTINGS (2026-12-03 ~2:30 PM): all F1 options work in Blacklist
 - FOV (571cc79): perspective builder sub_83247E78 (params +0 FOV radians, +12/+16 width/height); player view
   from lr 8279E3AC / 8279E3E8 (75 deg). camera_trace.cpp scales tan(FOV/2); Ultrawide = Hor+ (k = aspect/16:9).
