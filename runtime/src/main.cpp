@@ -161,24 +161,7 @@ static GuestHeap g_physicalHeap(0xA0000000, 0xC0000000);
 // Stops below the GPU register block at 0x7FC80000 (kGpuRegBase).
 static GuestHeap g_serviceHeap(0x7F000000, 0x7FC00000);
 
-// WORKAROUND (2026-12-02): when the main heap is full, the low heap takes the request. Blacklist's Gear pool
-// holds ~1 GB by the Paladin hub load (the prologue's memory is not reused; root cause open, see STATE.md), more
-// than one region. SCDA_NO_HEAP_FALLBACK=1: off.
-uint32_t GuestAllocVirtual(uint32_t size, uint32_t align)
-{
-    static const bool noFallback = getenv("SCDA_NO_HEAP_FALLBACK") != nullptr;
-    if (!noFallback)
-        if (const uint32_t a = TitleHeapAlloc(g_virtualHeap, size, align, true))
-            return a;
-        else if (const uint32_t b = TitleHeapAlloc(g_virtualLowHeap, size, align, true))
-        {
-            static int n = 0;
-            if (n++ < 3)
-                RuntimeLog("[mem] main heap full: 0x%X from the low heap (fallback #%d)\n", size, n);
-            return b;
-        }
-    return TitleHeapAlloc(g_virtualHeap, size, align);
-}
+uint32_t GuestAllocVirtual(uint32_t size, uint32_t align) { return TitleHeapAlloc(g_virtualHeap, size, align); }
 uint32_t GuestAllocVirtualLow(uint32_t size, uint32_t align)
 {
     const uint32_t a = TitleHeapAlloc(g_virtualLowHeap, size, align);

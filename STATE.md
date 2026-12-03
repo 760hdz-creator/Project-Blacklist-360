@@ -43,7 +43,7 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   game (boot130-133 all show the prologue intro). Reach them through the SMI instead.
   Experiments stay off by default. HD pack mount now only when content_packages/00000002 has a pack folder
   (boot125 game_d1 without pack: no mount, mission renders; boot126 with pack: mounts).
-- NEXT: breadth: walk missions further, prologue fps recheck, remove the unused low-heap fallback (681dfb3), port the NtQueryVirtualMemory fix to the
+- NEXT: breadth: walk missions further, prologue fps recheck, port the NtQueryVirtualMemory fix to the
   shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime).
 - FIX (boot93): Gear's allocator is dlmalloc (malloc_state at allocator+44; malloc sub_824CEB40, free sub_824CF028).
   Freeing a large mmapped chunk calls munmap sub_824CD278, which first queries the region through the page
@@ -54,8 +54,8 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   1213. Mission renders normally (out/shots93/f3000.png).
   VERIFIED (boot94, user OK'd one run): new game (fresh LOCALAPPDATA, shadercache only) full route_ab.txt with
   SCDA_TITLE_MEM_MB=512: prologue -> Paladin -> mission 1 at frame 53000, peak guest title 386 MB, 0 budget
-  refusals, 0 "main heap full" fallbacks, 0 fatals. The low-heap fallback (681dfb3) never fires now; it can be
-  removed later. Same stub likely in the shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime): check.
+  refusals, 0 "main heap full" fallbacks, 0 fatals. The main-heap-full fallback (681dfb3) never fired in boot94-150;
+  removed 2026-12-03 (build only, no run; the low heap for 4 KB pages stays). Same stub likely in the shared runtime (Project Zero / SCDA / Xbox360-Recomp-Runtime): check.
 - HD TEXTURE PACK WORKS (2026-12-03, boot101-102). Pack extracted by tools/stfs/tu_extract.exe to
   assets/game/content_packages/00000002/EE6AD050002B5EEB981B7E5A0F7F7B6F90F85B8855 (now also done by
   tools/disc_merge.py, extract_content_packages). The game streams .asstrm from it only after install-manager
