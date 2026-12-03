@@ -349,10 +349,8 @@ static bool WalkIndirect(uint32_t guest, uint32_t dwords, int depth, CpStats& st
 }
 
 // Shared by WAIT_REG_MEM and COND_WRITE: wait_info bits 0-2 = function, bit 4 = poll memory.
-static bool PollCondition(uint32_t info, uint32_t poll, uint32_t ref, uint32_t mask)
+static bool ConditionHolds(uint32_t info, uint32_t value, uint32_t ref)
 {
-    uint32_t value = (info & 0x10) ? GpuLoad(poll) : GpuRegister(poll & 0x7FFF);
-    value &= mask;
     switch (info & 7)
     {
     case 1: return value < ref;
@@ -364,6 +362,12 @@ static bool PollCondition(uint32_t info, uint32_t poll, uint32_t ref, uint32_t m
     case 7: return true;
     default: return false;
     }
+}
+
+static bool PollCondition(uint32_t info, uint32_t poll, uint32_t ref, uint32_t mask)
+{
+    const uint32_t value = (info & 0x10) ? GpuLoad(poll) : GpuRegister(poll & 0x7FFF);
+    return ConditionHolds(info, value & mask, ref);
 }
 
 static bool WaitSatisfied(const Pm4Payload& p) { return PollCondition(p(0), p(1), p(2), p(3)); }
@@ -589,6 +593,21 @@ static bool ExecutePacket(uint32_t h, const Pm4Payload& p, int depth, CpStats& s
     {
         // SCDA_TRACE_CP: total time stalled per polled address/register (report every 10 s).
         bool done = WaitSatisfied(p);
+        // SCDA_VIRTUAL_WAIT=1 (experiment): a memory wait whose address a queued, not yet written fence
+        // will set to a passing value is met in stream order (the renderer writes that fence before it
+        // runs anything after this wait): go on parsing instead of handing over a partial frame and
+        // stalling until the renderer catches up (D3D's drain pattern, ~110 per frame in mission 1).
+        static const bool virtualWait = getenv("SCDA_VIRTUAL_WAIT") != nullptr;
+        if (!done && virtualWait && (p(0) & 0x10))
+        {
+            uint32_t pending;
+            if (Frames().PendingFenceValue(GuestPhysical(p(1) & ~3u), pending) &&
+                ConditionHolds(p(0), GpuSwap(pending, p(1)) & p(3), p(2)))
+            {
+                st.virtualWaits++;
+                return true;
+            }
+        }
         // A memory wait may poll a fence of the open frame: hand the frame over so the renderer
         // writes it (the ring is not idle while the CP stalls here, FlushOpenIfWaiting cannot).
         if (!done && (p(0) & 0x10) && Frames().OpenHasFences())
@@ -732,9 +751,10 @@ void CommandProcessorStart()
                 if (g_waitSince)
                     RuntimeLog("[cp] stalled %llu ms on wait info 0x%X poll 0x%08X ref 0x%X mask 0x%X\n", (unsigned long long)(GetTickCount64() - g_waitSince),
                         g_stalledWait[0].load(), g_stalledWait[1].load(), g_stalledWait[2].load(), g_stalledWait[3].load());
-                RuntimeLog("[cp] packets %llu fences %llu ib %llu irq %llu partial frames %llu unhandled:%s\n",
+                RuntimeLog("[cp] packets %llu fences %llu ib %llu irq %llu partial frames %llu virtual waits %llu unhandled:%s\n",
                     (unsigned long long)st.packets, (unsigned long long)st.fences, (unsigned long long)st.indirect,
-                    (unsigned long long)st.interrupts, (unsigned long long)Frames().Partials(), line.c_str());
+                    (unsigned long long)st.interrupts, (unsigned long long)Frames().Partials(), (unsigned long long)st.virtualWaits,
+                    line.c_str());
             }
             uint64_t before = st.packets;
             static bool idle = false;
@@ -761,9 +781,16 @@ void CommandProcessorStart()
                     LARGE_INTEGER f, t0, t;
                     QueryPerformanceFrequency(&f);
                     QueryPerformanceCounter(&t0);
+                    // The spin also ends on a wake (an interrupt handler returned) or once a stalled
+                    // WAIT_REG_MEM is met: D3D raises an interrupt and waits for its handler to clear a
+                    // word (~110 times a frame in mission 1), and spinning on WPTR alone burned the whole
+                    // 300 us on each. SCDA_CP_SPIN_OLD=1: WPTR only (old).
+                    static const bool spinOld = getenv("SCDA_CP_SPIN_OLD") != nullptr;
                     for (uint32_t i = 0;; i++)
                     {
-                        if (GpuRegister(kRegCpRbWptr) != wptr)
+                        if (GpuRegister(kRegCpRbWptr) != wptr ||
+                            (!spinOld && (WaitForSingleObject(CpWakeEvent(), 0) == WAIT_OBJECT_0 ||
+                                          (g_waitSince && PollCondition(g_stalledWait[0], g_stalledWait[1], g_stalledWait[2], g_stalledWait[3])))))
                         {
                             moved = true;
                             break;

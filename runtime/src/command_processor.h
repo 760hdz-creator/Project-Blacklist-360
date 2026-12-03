@@ -6,7 +6,7 @@
 
 struct CpStats
 {
-    uint64_t packets, fences, memWrites, regWrites, indirect, interrupts, skipped;
+    uint64_t packets, fences, memWrites, regWrites, indirect, interrupts, skipped, virtualWaits;
 };
 
 // One pass: read CP_RB_WPTR, execute whole packets up to it, publish the read pointer (dword

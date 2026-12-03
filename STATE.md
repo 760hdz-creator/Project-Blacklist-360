@@ -5,7 +5,14 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## RESUME HERE (2026-12-03): HD TEXTURE PACK MOUNTS; memory root cause fixed (NtQueryVirtualMemory)
+## RESUME HERE (2026-12-03 ~6 AM): MISSION 1 AT 30 FPS (CP spin fix); HD pack mounts; all story maps load
+- SPEED FIX (boot139-140): SCDA_TRACE_CP showed the CP stalled on "wait mem 0x1342" (WAIT_REG_MEM, memory
+  0x1340 == 0) ~110x per frame, 63% of its time: D3D raises an INTERRUPT (irq count == wait count) and waits
+  for the guest interrupt handler to clear that word. The CP idle loop spun up to 300 us watching only CP_RB_WPTR,
+  so each round trip cost the full spin (0.28 ms avg, ~31 ms/frame). The spin now also ends on the wake event
+  (interrupts.cpp wakes the CP after each handler) or when the stalled wait is met (SCDA_CP_SPIN_OLD=1 = old).
+  Mission 1: 19.6 -> 30.0 fps (the game's cap), 0x1342 stall 201 s -> 3.9 s total. SCDA_VIRTUAL_WAIT=1
+  experiment (a queued fence predicts the polled value) never matched: the word is written by the CPU, not a fence.
 - MAP SWEEP (boot110-119, 2026-12-03 1:10-2:20 AM, scratch/sweep_maps.sh, HD pack on by default): S_AFB S_AIR
   S_BLO S_CHE S_CON S_DET S_FRE S_FUE S_NOU S_PAL from scratch/saves/map_* (route_m1.txt, 420 s, dumps
   3000/6000/9000): ALL reach gameplay with HUD, 0 fatals, guest title 327-386 MB (out/sweep110_*.png,

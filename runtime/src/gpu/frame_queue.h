@@ -244,6 +244,21 @@ public:
         m_openSync++;
         m_open.fences.push_back({ uint32_t(m_open.draws.size()), physical, value });
     }
+    // The value the newest fence not yet written (open frame, then frames waiting for the renderer)
+    // will store at physical, host order like Fence::value; false when none is queued. The renderer
+    // runs in stream order, so a CP wait on that address is met by then (SCDA_VIRTUAL_WAIT).
+    bool PendingFenceValue(uint32_t physical, uint32_t& value) const
+    {
+        std::lock_guard lock(m_mutex);
+        for (auto it = m_open.fences.rbegin(); it != m_open.fences.rend(); ++it)
+            if (it->physical == physical)
+                return value = it->value, true;
+        for (auto f = m_done.rbegin(); f != m_done.rend(); ++f)
+            for (auto it = f->fences.rbegin(); it != f->fences.rend(); ++it)
+                if (it->physical == physical)
+                    return value = it->value, true;
+        return false;
+    }
     // Fences in the open frame (the CP stalled on a memory wait may need them written).
     bool OpenHasFences() const
     {
