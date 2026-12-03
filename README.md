@@ -57,7 +57,9 @@ What doesn't work yet:
 - The game uses far more memory than an Xbox 360 has (about 1 GB in its main pool by the time the SMI is open,
   where a console has 512 MB in total). It is not the prologue's leftovers: a mission loaded straight from a
   save uses about as much. For now the PC side simply gives it more room; without that, loading the Paladin ran
-  out of memory in 2 of 3 runs. The real cause is being worked on.
+  out of memory in 2 of 3 runs. Tracking every allocation shows the game itself only holds about 135 MB in
+  the first mission; the engine's allocator (Gear) takes new memory for every big loading buffer instead of
+  reusing the one just freed. Why it does that here is being worked on.
 - The optional HD texture pack on disc 2 is not loaded yet (the game runs with its standard textures).
 - Playing through the first mission has only just started: Sam walks through the Benghazi market, into the
   square and down the stairs without problems; the rest of the mission is untested.
@@ -138,5 +140,8 @@ Insurgent Stronghold (drone sniper section) and Detention Facility, a disc 2 mis
   `@<file>` reads the route from a file, one entry per line.
 - `SCDA_TRACE_FRAME=<n>`: log every draw and copy of one frame. `SCDA_PIXEL_WATCH=<frame>,<x>,<y>`: log every
   draw that changes one pixel (add `SCDA_PIXEL_WATCH_DEPTH=1` for its depth).
+- `SCDA_MEMTRACK=1`: track every engine heap allocation by memory category and by caller, logged every 20 s
+  and when it passes 256/384/512/768/1024 MB; `tools/memtrack_report.py <log>` prints the timeline (heap vs
+  what the Gear allocator took from the system) and names the callers holding or churning the most memory.
 - Tracy profiler zones (`-DBL_TRACY=ON`), see `docs/PERF.md`.
 - `tools/name_transfer.py`: names about 9,000 functions by matching them with the PS3 version.

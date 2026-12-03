@@ -6,6 +6,18 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
 ## RESUME HERE (2026-12-02 ~7:15 PM): hub load OOM = Gear holds ~1 GB; workaround in test
+- MEMORY ROOT CAUSE NARROWED (memtrack, boot86-88, 2026-12-02 ~10:00 PM): SCDA_MEMTRACK=1 hooks the engine heap
+  allocator (object 0x83E11C14, vtable 0x8206423C: +0 malloc sub_8275E178(this,size,0,align,tag), +4 realloc
+  sub_8275E3C0, +8 free sub_8275E5D8 -> Gear free sub_824DACA0(4,ptr,0,0); malloc <=512 B -> small allocator
+  sub_824DB878, else sub_8275E0F0). Report: python -I tools/memtrack_report.py out/bootN.log.
+  Mission 1 from the save (boot87): HEAP LIVE 134 MB (peak 136) but GEAR PAGES 514 MB, title 717 MB; the jump is
+  the mission load (40 -> 60 s: Gear 134 -> 513 MB, heap 58 -> 134). Churn (boot88): Persistence.cpp PersistData
+  (83258848 <- 8325DECC) allocated 267 MB in total with a peak of 2.7 MB live, i.e. load buffers are freed
+  before the next one but Gear takes NEW pages each time: Gear does not reuse freed large blocks in our runtime.
+  NEXT: why (sub_824DACA0 free path / sub_8275E0F0 big-block path): deferred frees never processed (a Gear
+  leech/GC thread or per-thread pending-free list), a size-class/arena keyed on thread id or address range our
+  layout breaks (low heap 0x1000xxxx vs main), or Gear's page provider releasing/never coalescing. A/B metric:
+  Gear pages MB at 60 s from m1_start (514 now; heap peak 136 says ~150-200 MB should be enough).
 - EVENT ROUTES (boot85, 2026-12-02 ~10:30 PM): SCDA_AUTOPRESS entries "wait:log:<text>" (first RuntimeLog line
   containing text, case-sensitive) / "wait:draws:<n>" (presented frame with >= n draws), then "+<frames>:<btn>"
   relative to the wait; waits fire in order, "[route] wait N fired at frame F" in the log. Parsed at startup
