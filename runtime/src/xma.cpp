@@ -152,6 +152,31 @@ bool DecodeFrame(uint32_t c, Decode& d)
             static int16_t samples[512 * 2];
             const int channels = Get(c, kStereo) ? 2 : 1;
             int n = scda_xma_decode_frame(d.stream, frame, bits, samples, 512);
+            // Diagnostics (SCDA_XMA_DIAG=1): packet skip fields and failed frames.
+            static const bool diag = getenv("SCDA_XMA_DIAG") != nullptr;
+            if (diag)
+            {
+                static int lines;
+                const uint8_t* h = packet(pos / kPacketBits);
+                const uint8_t* h2 = packet(pos / kPacketBits + 1);
+                static uint32_t skipSeen[kContexts];
+                if (h[3] && h[3] != skipSeen[Index(c)] && lines < 400)
+                {
+                    lines++;
+                    skipSeen[Index(c)] = h[3];
+                    RuntimeLog("[xmadiag] ctx %d packet %u skip %u count %u ch %d rate %d\n", Index(c),
+                        pos / kPacketBits, h[3], count, d.channels, d.rate);
+                }
+                if (n < 0 && lines < 400)
+                {
+                    lines++;
+                    RuntimeLog("[xmadiag] BAD ctx %d pos %u (pkt %u bit %u) len %u next %u count %u ch %d rate %d "
+                               "hdr %02X%02X%02X%02X next hdr %02X%02X%02X%02X loop %u [%u,%u)\n",
+                        Index(c), pos, pos / kPacketBits, pos % kPacketBits, bits, next, count, d.channels, d.rate,
+                        h[0], h[1], h[2], h[3], h2 ? h2[0] : 0, h2 ? h2[1] : 0, h2 ? h2[2] : 0, h2 ? h2[3] : 0,
+                        Get(c, kLoopCount), Get(c, kLoopStart), Get(c, kLoopEnd));
+                }
+            }
             // Loop start drops subframe skip x 128 samples; the frame at loop end plays subframes
             // 0..subframe end (fields filled by XAudio, sub_823FFEE0).
             int from = n > 0 ? std::min(n, int(d.skip)) : 0, to = std::max(n, 0);

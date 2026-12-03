@@ -32,6 +32,11 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   no crash, no hang; Sam walks alleys/stairs/square (out/shots74/grid.png). Guest memory flat at 1183 MB the
   whole mission (no in-mission leak). Open: 1129 ffmpeg xma2 errors ("broken frame: channel len >
   samples_per_frame", "Reserved bit", "would have to skip N bits") -> audio check next.
+- XMA PADDING FIX (boot75 -> boot76): every xma2 error cascade began at a frame position 3..12 bits before a
+  packet end whose next packet had first-frame offset 0: the tail is padding, but ReadFrame read the 15-bit
+  length across the packet header -> garbage length -> stream desynced until the next buffer. xma_frames.h now
+  treats < 15 bits left + next first-frame offset 0 as padding. 290 -> 0 ffmpeg errors on the same 989 s route.
+  Packet skip fields were all 0 (not the cause). SCDA_XMA_DIAG=1 logs bad frames / nonzero packet skips.
 - boot67 (2026-12-03 ~2 PM): WALKING WORKS in mission 1. Route file scratch/route67.txt (boot66 route; briefing
   presses 45000,45600,46300,47500,49500 + LY/RX/LX stick segments from 55000). out/shots67/fgrid.png: Sam walks
   the market alley, into the guarded square, down stairs, along a wall; no crash to frame 61200. Next: longer walk.

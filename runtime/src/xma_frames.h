@@ -42,6 +42,20 @@ template <class Packets> int ReadFrame(Packets&& packet, uint32_t pos, uint8_t* 
         o++;
         return v;
     };
+    // Fewer than 15 bits left in the packet and the next packet's first frame at its data start: the
+    // tail is padding, not a split frame length (boot75: every xma2 "broken frame" cascade began at
+    // bit 16372..16382 of a packet whose successor had first-frame offset 0).
+    if (kPacketBits - b < 15)
+    {
+        const uint8_t* n = packet(p + 1);
+        if (!n)
+            return -1;
+        if (FirstFrameBit(n) == kHeaderBits)
+        {
+            *next = (p + 1) * kPacketBits + kHeaderBits;
+            return 0;
+        }
+    }
     uint32_t q = p, o = b;
     const uint8_t* d = data;
     uint32_t len = 0;
