@@ -16,6 +16,7 @@ Project Blacklist 360 is licensed under GPL-3.0 (see `LICENSE`). It builds on or
 | FFmpeg (n7.1) | LGPL-2.1+ | XMA audio decoding: libavutil + WMA Pro/XMA2 decoder subset, built unmodified from `external/ffmpeg` (`tools/ffmpeg/`, `runtime/ffmpeg_xma.cmake`) | https://ffmpeg.org |
 | Dear ImGui (v1.91.9) | MIT | Settings overlay, vendored unmodified in `runtime/thirdparty/imgui/` | https://github.com/ocornut/imgui |
 | AMD FidelityFX CAS | MIT | Sharpening filter math, reimplemented in `kPostPs` (`runtime/src/gpu/d3d11_renderer.cpp`) | https://github.com/GPUOpen-Effects/FidelityFX-CAS |
+| SMAA (Jimenez, Echevarria, Masia, Navarro, Gutierrez) | MIT-style (`runtime/src/gpu/smaa/LICENSE.txt`) | `SMAA.hlsl`, `AreaTex.h`, `SearchTex.h` vendored unmodified in `runtime/src/gpu/smaa/` (commit 71c806a); anti-aliasing option | https://github.com/iryoku/smaa |
 | Tracy (v0.11.1) | BSD-3-Clause | Optional profiler client (`-DBL_TRACY=ON`), from `external/tracy` | https://github.com/wolfpld/tracy |
 
 The runtime started as a copy of 8gram Labs's Splinter Cell: Conviction recomp (TCSCC Recomp, GPL-3.0), and

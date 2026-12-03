@@ -78,6 +78,12 @@ TEST(settings_texture_sharpness_parsed)
     CHECK_EQ(LoadDisplaySettings(Ini("[Display]\nTextureSharpness=3\n")).textureSharpness, 0u);
 }
 
+TEST(settings_smaa_parsed)
+{
+    CHECK(LoadDisplaySettings(Ini("[Display]\nAntiAliasing=SMAA\n")).antiAliasing == DisplaySettings::AaSmaa);
+    CHECK(std::string(AntiAliasingName(DisplaySettings::AaSmaa)) == "SMAA");
+}
+
 TEST(upscaling_scale_from_window_height)
 {
     CHECK_EQ(UpscalingScale(DisplaySettings::UpOff, 2160, 3), 3u);
