@@ -46,14 +46,19 @@ What works today:
   (prologue, Paladin, briefing, mission) finished with no crash.
 - From the Paladin on, this needs a memory workaround for now (see below); the last four test runs got
   through with it.
-- Both discs are merged into one game folder, so no disc swap is ever needed.
+- **Saves work.** The game saves at checkpoints, and on the next start it offers "Resume at checkpoint", which
+  puts Sam back in the mission about two minutes after boot.
+- **Both discs work.** They are merged into one game folder, so no disc swap is ever needed. Missions from disc
+  2 load too: Detention Facility (tested from a save) plays its intro and Sam escorts the prisoner.
+  Insurgent Stronghold (disc 1) also loads.
 
 What doesn't work yet:
 
 - The game uses far more memory than an Xbox 360 has (about 1 GB in its main pool by the time the SMI is open,
-  where a console has 512 MB in total). It keeps what the prologue used. For now the PC side simply gives it
-  more room; without that, loading the Paladin ran out of memory in 2 of 3 runs. The real cause is being
-  worked on.
+  where a console has 512 MB in total). It is not the prologue's leftovers: a mission loaded straight from a
+  save uses about as much. For now the PC side simply gives it more room; without that, loading the Paladin ran
+  out of memory in 2 of 3 runs. The real cause is being worked on.
+- The optional HD texture pack on disc 2 is not loaded yet (the game runs with its standard textures).
 - Playing through the first mission has only just started: Sam walks through the Benghazi market, into the
   square and down the stairs without problems; the rest of the mission is untested.
 - Speed still needs work (about 70 round trips between the game and the graphics side every frame).
@@ -82,7 +87,22 @@ The first mission, Safehouse (Benghazi):
 
 ![Mission 1, Benghazi market](docs/screens/mission1_benghazi.jpg)
 
+Insurgent Stronghold (drone sniper section) and Detention Facility, a disc 2 mission:
+
+![Insurgent Stronghold, drone sniper view](docs/screens/insurgent_stronghold.jpg)
+
+![Detention Facility, Sam escorting the prisoner](docs/screens/disc2_detention.jpg)
+
 ### Recent progress (2026-12-01 to 12-02)
+
+- **Disc 2 missions load.** The game only opens files listed in its file table (`_dvd.layout`), and each disc
+  has its own. The merged folder had disc 1's table, so every disc 2 mission crashed while loading. The two
+  tables are now merged (`tools/layout_merge.py`, done by `tools/disc_merge.py`).
+- **Saves load.** After each save the game deletes a lock file; that delete request wasn't handled, so the lock
+  stayed and every start treated the save as broken and began a new game. Deleting now works.
+- **Test runs from a save.** `tools/save_run.sh` starts a run from a saved checkpoint, and `tools/save_map.py`
+  makes a copy of a save that resumes in another mission, so any mission can be tested about two minutes after
+  boot instead of after a 25-minute route.
 
 - **The world draws.** Blacklist decides what to draw with a test that runs on the graphics chip: it draws the
   big objects' depth, shrinks it down step by step, then draws one dot per object to check whether that object
