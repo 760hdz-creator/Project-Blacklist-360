@@ -5,7 +5,15 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## RESUME HERE (2026-12-02 ~7:15 PM): hub load OOM = Gear holds ~1 GB; workaround in test
+## RESUME HERE (2026-12-02 ~11:30 PM): MEMORY ROOT CAUSE FIXED (NtQueryVirtualMemory)
+- FIX (boot93): Gear's allocator is dlmalloc (malloc_state at allocator+44; malloc sub_824CEB40, free sub_824CF028).
+  Freeing a large mmapped chunk calls munmap sub_824CD278, which first queries the region through the page
+  provider (sub_824CCEA0 -> XAPI VirtualQuery -> NtQueryVirtualMemory) and returns -1 (block kept, pages never
+  released) unless base == allocation base, committed, size <= block. NtQueryVirtualMemory was a failing stub, so
+  every freed large block leaked. Now implemented (imports.cpp; SCDA_NO_QUERY_VM=1 = old stub). Mission 1 from the
+  save at ~120 s: Gear pages 152 MB (was 566-1014), guest title 355 MB (was 769-1217), Gear freed 1061 MB of
+  1213. Mission renders normally (out/shots93/f3000.png). NOT YET VERIFIED: the Paladin hub load from a new game
+  (the original OOM, 2 of 3 runs) and whether the low-heap fallback workaround (681dfb3) can go.
 - HOST CRASH 2026-12-02 ~10:30 PM was vjoy.sys 2.1.9 (BSOD 0x3B, also 11/14), hit through SDL_Init opening HID
   devices during a test run. vJoy disabled on the host; SCDA_AUTOPRESS runs no longer start SDL (4ee782f).
 - GEARTRACK (boot89-91, 2026-12-02 ~11 PM): SCDA_GEARTRACK=1 hooks the Gear manager (object 0x841027C0, vtable

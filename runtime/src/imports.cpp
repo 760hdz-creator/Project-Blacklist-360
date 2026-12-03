@@ -459,9 +459,39 @@ SCDA_IMPORT(ObDeleteSymbolicLink) { ctx.r3.u64 = 0; }
 
 // ---- Memory / volume queries ----
 
-// NtQueryVirtualMemory(BaseAddress, MEMORY_BASIC_INFORMATION*): only VirtualQuery (sub_821E2D70)
-// calls it; region tables are not kept, so it fails and VirtualQuery returns 0.
-SCDA_IMPORT(NtQueryVirtualMemory) { ctx.r3.u64 = 0xC000000D; } // STATUS_INVALID_PARAMETER
+// NtQueryVirtualMemory(BaseAddress, X_MEMORY_BASIC_INFORMATION*): 7 big-endian u32 (Xenia layout) BaseAddress,
+// AllocationBase, AllocationProtect, RegionSize, State, Protect, Type. Blacklist's Gear allocator (dlmalloc, munmap
+// sub_824CD278 through the page provider's query sub_824CCEA0) frees a large mmapped block only when the query says
+// base == allocation base == the block, committed, region size <= block size. The stub failed, so every large block
+// freed (PersistData load buffers, ~600 KB each) kept its pages: Gear held ~566 MB for 145 MB live in mission 1.
+// Regions: an allocation from the queried page to its end, committed (decommitted pages are not tracked; they are
+// zeroed and recommitted in place). Outside any allocation: one free page. SCDA_NO_QUERY_VM=1: the old failing stub.
+SCDA_IMPORT(NtQueryVirtualMemory)
+{
+    static const bool old = getenv("SCDA_NO_QUERY_VM") != nullptr;
+    const uint32_t addr = ctx.r3.u32, info = ctx.r4.u32;
+    if (old || !info)
+    {
+        ctx.r3.u64 = 0xC000000D; // STATUS_INVALID_PARAMETER
+        return;
+    }
+    constexpr uint32_t kMemCommit = 0x1000, kMemFree = 0x10000, kMemPrivate = 0x20000, kPageReadWrite = 0x04;
+    const uint32_t page = addr & ~0xFFFu;
+    const uint32_t allocBase = GuestAllocations().BaseOf(addr), allocSize = GuestAllocations().SizeOf(addr);
+    const bool used = allocSize != 0;
+    GuestStore32(info + 0, page);
+    GuestStore32(info + 4, used ? allocBase : 0);
+    GuestStore32(info + 8, used ? kPageReadWrite : 0);
+    GuestStore32(info + 12, used ? allocBase + allocSize - page : 0x1000);
+    GuestStore32(info + 16, used ? kMemCommit : kMemFree);
+    GuestStore32(info + 20, used ? kPageReadWrite : 0);
+    GuestStore32(info + 24, used ? kMemPrivate : 0);
+    static int logged = 0;
+    if (logged++ < 8)
+        RuntimeLog("[mem] NtQueryVirtualMemory 0x%08X -> base 0x%08X size 0x%X %s lr 0x%08X\n", addr, allocBase,
+            used ? allocBase + allocSize - page : 0x1000, used ? "commit" : "free", uint32_t(ctx.lr));
+    ctx.r3.u64 = 0;
+}
 
 // NtQueryVolumeInformationFile(Handle, IO_STATUS_BLOCK*, Info, Length, Class): not supported.
 SCDA_IMPORT(NtQueryVolumeInformationFile)

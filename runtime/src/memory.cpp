@@ -87,6 +87,10 @@ SCDA_IMPORT(NtAllocateVirtualMemory)
         addr = want & ~(page - 1);
         if (!GuestAllocations().SizeOf(addr))
         {
+            static int n = 0;
+            if (n++ < 40)
+                RuntimeLog("[mem] NtAllocateVirtualMemory at 0x%08X size 0x%X type 0x%X refused (not inside an allocation) lr 0x%08X r1+88 0x%08X\n",
+                    want, GuestLoad32(pSize), ctx.r5.u32, uint32_t(ctx.lr), GuestLoad32(ctx.r1.u32 + 88));
             ctx.r3.u64 = kStatusConflictingAddresses;
             return;
         }

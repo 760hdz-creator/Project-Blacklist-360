@@ -295,6 +295,27 @@ extern "C" PPC_FUNC(__imp__sub_824DB2A0);
 
 namespace
 {
+// First sight of each Gear allocator object: its vtable and first 8 slots (identifies the allocator class).
+void LogAllocator(uint32_t a)
+{
+    static std::mutex m;
+    static std::unordered_map<uint32_t, bool> seen;
+    {
+        std::lock_guard lock(m);
+        if (!seen.emplace(a, true).second)
+            return;
+    }
+    if (a < 0x10000000 || a >= 0x90000000)
+        return;
+    const uint32_t vt = GuestLoad32(a);
+    char buf[256];
+    int n = snprintf(buf, sizeof(buf), "[geartrack] allocator %08X vtable %08X:", a, vt);
+    if (vt >= 0x82000000 && vt < 0x84200000)
+        for (int i = 0; i < 12 && n < 220; i++)
+            n += snprintf(buf + n, sizeof(buf) - n, " %08X", GuestLoad32(vt + i * 4));
+    RuntimeLog("%s\n", buf);
+}
+
 void GearMalloc(PPCContext& ctx, uint8_t* base, void (*real)(PPCContext&, uint8_t*))
 {
     if (!GearEnabled() || t_gearDepth)
@@ -313,6 +334,7 @@ void GearMalloc(PPCContext& ctx, uint8_t* base, void (*real)(PPCContext&, uint8_
     t_gearDepth--;
     if (ctx.r3.u32)
         Log(g_gear.Add(ctx.r3.u32, size, allocator, chain));
+    LogAllocator(allocator);
 }
 
 void GearFree(PPCContext& ctx, uint8_t* base, void (*real)(PPCContext&, uint8_t*))
@@ -357,6 +379,7 @@ PPC_FUNC(sub_824DB1F0)
     t_gearDepth--;
     if (ctx.r3.u32)
         Log(g_gear.Add(ctx.r3.u32, size, allocator, chain));
+    LogAllocator(allocator);
 }
 
 // +12 realloc(mgr, ptr, size, allocator) and +16 realloc(mgr, ptr, size, align?, allocator)
