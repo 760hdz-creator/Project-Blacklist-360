@@ -1,6 +1,0 @@
-#pragma once
-#define IDI_APP          101
-#define IDR_INSTALLER_BG 102
-#define IDR_GAME_EXE     103
-#define IDR_XEX_DUMP     104
-#define IDR_STEAM_DLL    105

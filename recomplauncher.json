@@ -1,0 +1,550 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Blacklist Recomp",
+  "inputs": [
+    {
+      "id": "disc1",
+      "role": "disc",
+      "label": "Disc 1",
+      "help": "Splinter Cell: Blacklist for the Xbox 360, USA/Europe, disc 1 (Campaign Part 1 & Multiplayer): Tom Clancy's Splinter Cell - Blacklist (USA, Europe) (En,Fr,Es,Nl,Sv,No,Da) (Disc 1) (Campaign Part 1 & Multiplayer).iso",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "555308B6"
+        ]
+      }
+    },
+    {
+      "id": "disc2",
+      "role": "disc",
+      "label": "Disc 2",
+      "help": "Disc 2 (Campaign Part 2 & HD Texture Pack): Tom Clancy's Splinter Cell - Blacklist (USA, Europe) (En,Fr,Es,Nl,Sv,No,Da) (Disc 2) (Campaign Part 2 & HD Texture Pack).iso",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "555308B6"
+        ]
+      }
+    },
+    {
+      "id": "update",
+      "role": "update",
+      "label": "Title Update 3",
+      "help": "Title Update 3 for Splinter Cell: Blacklist (Xbox 360): the file tu00000005_00000000 from the folder 555308B6\\000B0000 (tu00000003_00000000, tu00000004_00000000 and tu00000007_00000000 work too).",
+      "formats": [
+        {
+          "type": "file"
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "BlacklistRecomp-Setup.exe"
+    ],
+    "args": [
+      "--play",
+      "--data={data}"
+    ]
+  },
+  "prepare": {
+    "program": [
+      "BlacklistRecomp-Setup.exe"
+    ],
+    "args": [
+      "--prepare",
+      "--disc1={input:disc1}",
+      "--disc2={input:disc2}",
+      "--tu={input:update}",
+      "--data={data}"
+    ],
+    "label": "Merges both discs, applies Title Update 3 and unpacks the HD Texture Pack (about 14 GB)",
+    "done": [
+      "{data}/blacklist.exe",
+      "{data}/game/default.img",
+      "{data}/version.txt"
+    ],
+    "keeps_copy": true
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{local}/BlacklistRecomp/settings.ini"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "mode",
+      "label": "Window",
+      "group": "Display",
+      "help": "Borderless fills the screen without changing its resolution. Alt+Enter switches in the game.",
+      "choices": [
+        {
+          "label": "Windowed",
+          "set": {
+            "Display/Mode": "windowed"
+          }
+        },
+        {
+          "label": "Borderless",
+          "set": {
+            "Display/Mode": "borderless"
+          }
+        },
+        {
+          "label": "Fullscreen",
+          "set": {
+            "Display/Mode": "fullscreen"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/Mode": "windowed"
+      }
+    },
+    {
+      "id": "framerate",
+      "label": "Frame rate",
+      "group": "Display",
+      "help": "The game plays at the same speed at both. 30 is the Xbox's own.",
+      "choices": [
+        {
+          "label": "30",
+          "set": {
+            "Display/FrameRate": "30"
+          }
+        },
+        {
+          "label": "60",
+          "set": {
+            "Display/FrameRate": "60"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/FrameRate": "30"
+      }
+    },
+    {
+      "id": "vsync",
+      "label": "V-Sync",
+      "group": "Display",
+      "help": "Stops tearing.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "Display/VSync": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "Display/VSync": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/VSync": "1"
+      }
+    },
+    {
+      "id": "ultrawide",
+      "label": "Ultrawide",
+      "group": "Display",
+      "help": "On a screen wider than 16:9 the view widens instead of black bars.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Display/Ultrawide": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Display/Ultrawide": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/Ultrawide": "0"
+      }
+    },
+    {
+      "id": "fov",
+      "label": "Field of view",
+      "group": "Display",
+      "help": "75 is the game's own.",
+      "choices": [
+        {
+          "label": "75 (original)",
+          "set": {
+            "Display/FOV": "75"
+          }
+        },
+        {
+          "label": "85",
+          "set": {
+            "Display/FOV": "85"
+          }
+        },
+        {
+          "label": "95",
+          "set": {
+            "Display/FOV": "95"
+          }
+        },
+        {
+          "label": "105",
+          "set": {
+            "Display/FOV": "105"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/FOV": "75"
+      }
+    },
+    {
+      "id": "scale",
+      "label": "Resolution",
+      "group": "Graphics",
+      "help": "What the game draws at: 1280x720 times this. Higher is sharper and needs a faster graphics card.",
+      "choices": [
+        {
+          "label": "1x (720p)",
+          "set": {
+            "Display/Scale": "1"
+          }
+        },
+        {
+          "label": "1.5x (1080p)",
+          "set": {
+            "Display/Scale": "1.5"
+          }
+        },
+        {
+          "label": "2x (1440p)",
+          "set": {
+            "Display/Scale": "2"
+          }
+        },
+        {
+          "label": "3x (2160p)",
+          "set": {
+            "Display/Scale": "3"
+          }
+        },
+        {
+          "label": "4x (2880p)",
+          "set": {
+            "Display/Scale": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/Scale": "1"
+      }
+    },
+    {
+      "id": "aa",
+      "label": "Anti-aliasing",
+      "group": "Graphics",
+      "help": "Smooths jagged edges.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Display/AntiAliasing": "off"
+          }
+        },
+        {
+          "label": "FXAA",
+          "set": {
+            "Display/AntiAliasing": "fxaa"
+          }
+        },
+        {
+          "label": "SMAA",
+          "set": {
+            "Display/AntiAliasing": "smaa"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/AntiAliasing": "off"
+      }
+    },
+    {
+      "id": "aniso",
+      "label": "Texture filtering",
+      "group": "Graphics",
+      "help": "Keeps floors and walls sharp at shallow angles.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Display/Anisotropy": "1"
+          }
+        },
+        {
+          "label": "4x",
+          "set": {
+            "Display/Anisotropy": "4"
+          }
+        },
+        {
+          "label": "8x",
+          "set": {
+            "Display/Anisotropy": "8"
+          }
+        },
+        {
+          "label": "16x",
+          "set": {
+            "Display/Anisotropy": "16"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/Anisotropy": "1"
+      }
+    },
+    {
+      "id": "texsharp",
+      "label": "Texture sharpness",
+      "group": "Graphics",
+      "help": "Sharper distant textures. Original is the Xbox's own.",
+      "choices": [
+        {
+          "label": "Original",
+          "set": {
+            "Display/TextureSharpness": "0"
+          }
+        },
+        {
+          "label": "Sharper",
+          "set": {
+            "Display/TextureSharpness": "1"
+          }
+        },
+        {
+          "label": "Sharpest",
+          "set": {
+            "Display/TextureSharpness": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/TextureSharpness": "0"
+      }
+    },
+    {
+      "id": "sharpen",
+      "label": "Sharpening",
+      "group": "Graphics",
+      "help": "Makes the picture crisper.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Display/Sharpening": "0"
+          }
+        },
+        {
+          "label": "Low",
+          "set": {
+            "Display/Sharpening": "25"
+          }
+        },
+        {
+          "label": "Medium",
+          "set": {
+            "Display/Sharpening": "50"
+          }
+        },
+        {
+          "label": "High",
+          "set": {
+            "Display/Sharpening": "100"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/Sharpening": "0"
+      }
+    },
+    {
+      "id": "hdr",
+      "label": "HDR",
+      "group": "Graphics",
+      "help": "For HDR displays (turn HDR on in Windows too).",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Display/HDR": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Display/HDR": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/HDR": "0"
+      }
+    },
+    {
+      "id": "mouselook",
+      "label": "Mouse look",
+      "group": "Controls",
+      "help": "The mouse turns the camera.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "Input/MouseLook": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "Input/MouseLook": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "Input/MouseLook": "1"
+      }
+    },
+    {
+      "id": "invert",
+      "label": "Invert mouse Y",
+      "group": "Controls",
+      "help": "",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "Input/MouseInvertY": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "Input/MouseInvertY": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Input/MouseInvertY": "0"
+      }
+    },
+    {
+      "id": "prompts",
+      "label": "Button prompts",
+      "group": "Controls",
+      "help": "Auto follows the controller in use.",
+      "choices": [
+        {
+          "label": "Auto",
+          "set": {
+            "Input/ButtonPrompts": "Auto"
+          }
+        },
+        {
+          "label": "Xbox",
+          "set": {
+            "Input/ButtonPrompts": "Xbox"
+          }
+        },
+        {
+          "label": "PlayStation",
+          "set": {
+            "Input/ButtonPrompts": "PlayStation"
+          }
+        },
+        {
+          "label": "Keyboard",
+          "set": {
+            "Input/ButtonPrompts": "Keyboard"
+          }
+        }
+      ],
+      "defaults": {
+        "Input/ButtonPrompts": "Auto"
+      }
+    }
+  ],
+  "folders": {
+    "game": [
+      {
+        "path": "{data}"
+      }
+    ],
+    "saves": [
+      {
+        "path": "{local}/BlacklistRecomp/content"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{data}"
+      }
+    ]
+  },
+  "saves": [
+    "{local}/BlacklistRecomp/content",
+    "{local}/BlacklistRecomp/profile",
+    "{local}/BlacklistRecomp/settings.ini"
+  ],
+  "actions": [
+    {
+      "id": "saves",
+      "label": "Saves",
+      "help": "Your save games.",
+      "open": "saves"
+    },
+    {
+      "id": "logs",
+      "label": "Logs",
+      "help": "The game's log (scda.log), for bug reports.",
+      "open": "logs"
+    }
+  ],
+  "exit_codes": {
+    "2": "The game isn't set up yet. Press Set Up Again on the game's page."
+  },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "d3d11": "11.0"
+      }
+    }
+  }
+}

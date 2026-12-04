@@ -24,7 +24,7 @@ natively for 64-bit Windows, with its own Direct3D 11 renderer in place of the X
 >   code is right here, so you're always welcome to check what it does or build it yourself.
 
 > No game code or data ships with this project. You need your own copy of
-> Splinter Cell: Blacklist for the Xbox 360 (both discs; title update 3 recommended).
+> Splinter Cell: Blacklist for the Xbox 360 (both discs and Title Update 3, see [Installing and playing](#installing-and-playing)).
 
 There is also a PS3 version of this project: [Project Blacklist](https://git.8gramlabs.com/8gramlabs/Project-Blacklist).
 
@@ -179,12 +179,49 @@ The same frame in Benghazi with the standard textures (left) and the HD Texture 
   answered, so every big loading buffer the game freed (about 600 KB each, over a gigabyte in total) stayed
   taken. With the answer in place the first mission needs about 355 MB instead of about 1.2 GB.
 
+## Installing and playing
+
+Once a release is out, download `BlacklistRecomp-Setup-<version>.exe` from a release page above and run it. It is
+the installer and the launcher in one program. Pick your discs and the title update; it builds the game from them.
+
+<img src="docs/screens/launcher.jpg" alt="The launcher" width="49%"> <img src="docs/screens/launcher_install.jpg" alt="Installing from the discs" width="49%">
+
+What you need, from your own Xbox 360 copy:
+
+| Input | File |
+| --- | --- |
+| Disc 1 | `Tom Clancy's Splinter Cell - Blacklist (USA, Europe) (En,Fr,Es,Nl,Sv,No,Da) (Disc 1) (Campaign Part 1 & Multiplayer).iso` |
+| Disc 2 | `Tom Clancy's Splinter Cell - Blacklist (USA, Europe) (En,Fr,Es,Nl,Sv,No,Da) (Disc 2) (Campaign Part 2 & HD Texture Pack).iso` |
+| Title Update 3 | `tu00000005_00000000`, from the folder `555308B6 B0000` (`tu00000003_00000000`, `tu00000004_00000000` or `tu00000007_00000000` work too) |
+
+- Disc images (.iso) or folders extracted from them both work. Picking the discs the wrong way round is fine:
+  the installer swaps them.
+- The installer checks the rebuilt game code against a known hash, so a wrong disc or title update stops with a
+  message instead of a broken install.
+- The launcher also has the video and control settings (the same ones as the in-game F1 menu), and
+  VERIFY INTEGRITY checks an install. The window can be resized; double-click a command slot to rename it.
+- Headless use: `BlacklistRecomp-Setup.exe --install --disc1 <iso> --disc2 <iso> --tu <file> --dir <folder>`.
+
+### RecompLauncher
+
+`BlacklistRecomp-<version>-Windows-x64.zip` has the setup and `recomplauncher.json`. RecompLauncher asks for the
+same three files, runs the setup with `--prepare`, and starts the game with `--play`.
+
+### Updates
+
+The game and the launcher both check the forge for a newer release. The game shows it in the F1 menu (Update tab);
+the launcher shows it in the header. Either one downloads the new setup and installs it over the old program.
+Game data, settings and saves stay. RecompLauncher installs bring their own updates.
+
+For maintainers: bump `VERSION`, run `toolsuild_release.bat`, then `tools/publish.sh <version> <notes.md>`.
+
 ## How it's built
 
 - `tools/recomp.sh` translates the game's code (`config/bl_config.toml`) with XenonRecomp into `generated/`.
 - `runtime/` is the PC side: the Xbox 360 system functions the game calls (files, threads, memory, audio, input,
   saves), and the graphics: a command processor that reads the game's GPU commands and a Direct3D 11 renderer.
-- The two discs and the title update are merged with `tools/disc_merge.py`; all three give the same game code.
+- The two discs and the title update are merged by the installer (`tools/launcher/`, the C++ version of
+  `tools/disc_merge.py`); disc 1 with the title update gives the game code the recompiler was built against.
 
 ## Tools
 

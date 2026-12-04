@@ -5,6 +5,21 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-03 ~7:30 PM: launcher/installer + updates ready (no release yet)
+- `tools/launcher/`: BlacklistRecomp-Setup.exe = installer + launcher (Win32 + D3D11 + Dear ImGui, the "PALADIN // 4E-SMI"
+  design, resizable borderless, X closes). core.cpp is the C++ disc_merge: XDVDFS both discs (auto swap), TU3 STFS,
+  embedded xex_dump --patch, image hash check (config/expected_image.txt), merged _dvd.layout, HD pack STFS unpack.
+  Disc 1 xex is tried first (its default.xexhdr matches the tested reference). Headless: --install/--update/--verify/
+  --check-update/--prepare/--play. Test: install to G:l_inst_test (2 min, 1663 files) boots map_S_DET frame 6000
+  identical to the dev build (out/shots256).
+- Hidden UI screenshots: BL_LAUNCHER_SHOT=<bmp> [BL_LAUNCHER_PANEL=install|video|controls|update] [BL_LAUNCHER_SIZE=WxH].
+  BL_UPDATE_API=<url> fakes the forge feed.
+- Updates: game (runtime/src/updater.cpp, release builds only: -DBL_RELEASE_BUILD=ON) and launcher read
+  git.8gramlabs.com/api/v1/repos/8gramlabs/Project-Blacklist-360/releases/latest, download
+  BlacklistRecomp-Setup-<v>.exe, run it "--update --dir <install> --play". 404 = no release, quiet.
+- recomplauncher.json (root). Release: bump VERSION, toolsuild_release.bat, tools/publish.sh <v> notes.md
+  (forge + GitLab + GitHub). tools/installer (old Conviction copy) removed.
+
 ## 2026-12-03 ~5 PM: prologue 30 fps, 60 fps fixed, cube(), DPI
 - Prologue gameplay 30.0 fps (boot226/236; was ~24). 60 fps game speed = wall time: S_FUE title card ~10 s at
   both (boot227/228), boot logos/videos change at the same seconds (boot229/230).
