@@ -15,9 +15,22 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 - BINK IS FINE: 01_Intro.bik / 02_Post_GamePlay.bik are Bink 1 (BIKi); PyAV (pip av) decodes them; game frames
   match the reference decode (out/shots265 cmp_*.png, out/shots266 cmp_post.png). The see-through soldier at
   intro frame 13000 is in the original video. In-engine cutscenes at Scale 1 look right (boot266, 36000-42000).
-  boot267 = same route at the user's settings (Scale 4, 60 fps, NIS) to look for scale-only glitches.
-- LIGHTING: the game's brightness calibration (boot266 frame 43000) box values 3 / 9 / 15 over black text at
-  the default slider. Experiment SCDA_7E3_ROUND=1 (translator v31): round 7e3 RT output to the EDRAM's steps.
+  boot270 = same route at Scale 4 / 30 fps / NIS (60 fps desyncs the route: boot267 useless): cutscenes right.
+- LIGHTING: the game's brightness calibration (boot266 frame 43000; window dump = frame dump) gives boxes
+  3 / 9 / 15 over black text at the default slider = the test's intent on an sRGB panel. The BT.709 ramp
+  (gamma type 2) would put the middle box at ~2 (fails). KEEP display gamma type 1. User's Gamma=94 darkens.
+  SCDA_7E3_ROUND=1 (round 7e3 output): mean luma +0.1..0.4, no darkening; off.
+- SCALE BUG FIXED (e388c2e, translator v32): texel offsets / bilinear weights / denorm coords used the HOST
+  texture size; resolve copies at Scale N are N x larger -> blur/bloom kernels 1/N size (tight bright glows,
+  likely the "green light too bright" at the user's Scale 4). Dims2D reads the fetch constant size now.
+- ACHIEVEMENTS (4dba49c): ported from SCDA (achievements.cpp); XDBF found by magic in the 0x2FF resources
+  (47 achievements, 1000 G; boot271). Unlock path XMsg 0xFB/0xB0008 untested in Blacklist (no unlock in our
+  routes; first one = finishing a mission). shortcut: no SP/MP split.
+- RUMBLE: XamInputSetState -> XInput + SDL3 (user's DualSense got 65534/0). SDL success/failure logged once.
+- LAUNCHER (3895b3b): [Launcher] SkipLauncher (launcher + F1 Update tab, Shift shows launcher), game starts
+  CREATE_NO_WINDOW and hides an own console. F1 tabs scroll above the footer with wrapped text.
+- OPEN: prologue water (creek ps 172735b2900cf48d samples the engine's 8x8 default cube on s9: find why the
+  real reflection cube is not bound); "some textures looked bad" in the first map.
 
 ## 2026-12-03 ~11 PM: STATUS = TESTING (README badges, homepage card). App icon = goggles tile (tools/launcher/app_icon.png), also the launcher header logo.
 

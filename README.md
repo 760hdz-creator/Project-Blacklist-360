@@ -66,7 +66,7 @@ What works:
 - **Saves work.** "Resume at checkpoint" puts Sam back in the mission.
 - **Memory fits a real console.** A new game to the first mission stays under 400 MB, and it was tested with
   a hard 512 MB limit (the Xbox 360's total).
-- **Audio** is decoded (not yet checked by ear).
+- **Audio** plays in videos, cutscenes and gameplay (the video sound and the game sound are mixed together).
 
 Not done yet:
 
@@ -139,8 +139,12 @@ Notes:
 
 ### The launcher
 
-- **Launch Game**, **Install Game Files** and **Verify Integrity** (checks an install).
+- **Launch Game**, **Install Game Files** and **Verify Integrity** (checks an install). Once the game is
+  installed, **Install Game Files** becomes **Check for Updates**. The launcher closes when the game starts.
 - **Renderer & Video** and **Input & Controls**: the same settings as the in-game F1 menu.
+- **Game Log** shows the game's log, with buttons to copy it or open its folder (handy for bug reports).
+- **Skip launcher** (Renderer & Video, or F1 > Update in game): the game starts at once. Hold Shift while
+  starting to see the launcher again.
 - The window can be resized. Double-click a command slot to rename it.
 - Headless install:
   `BlacklistRecomp-Setup.exe --install --disc1 <iso> --disc2 <iso> --tu <file> --dir <folder>`
@@ -170,6 +174,9 @@ All in the F1 menu. Everything is off or console-like by default.
 - **Button prompts for your controller:** Xbox, PlayStation (the game's own PlayStation icons, read from your
   disc files), or keyboard and mouse (showing the keys you bound). Auto switches to the device you used last;
   F1 > Controls > Button prompts sets it.
+- **Achievements:** the game's 47 achievements unlock as you play, with a pop-up and an Achievements tab
+  (kept on this PC only).
+- **Master volume** (F1 > Audio): the Xbox game only has separate voice, music and effects sliders.
 - **Sharp on scaled displays:** the game renders at the screen's real resolution (for example 4K at 150%).
 
 ## Progress log
