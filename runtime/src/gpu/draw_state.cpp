@@ -91,11 +91,13 @@ SharedConstants BuildSharedConstants(const RegisterFile& r, uint32_t rtWidth, ui
     // SCDA_NO_COLOR_CLAMP=1 turns it off (A/B).
     static constexpr uint32_t kInfo[4] = { 0x2001, 0x2003, 0x2004, 0x2005 };
     static const bool noClamp = getenv("SCDA_NO_COLOR_CLAMP") != nullptr;
+    // SCDA_7E3_ROUND=1: also round to the 7e3 steps (experiment).
+    static const bool round7e3 = getenv("SCDA_7E3_ROUND") != nullptr;
     for (uint32_t i = 0; i < 4 && !noClamp; i++)
     {
         uint32_t format = (r[kInfo[i]] >> 16) & 0xF;
         if (format == 3 || format == 0xC)
-            c.colorClamp |= 1u << i;
+            c.colorClamp |= (round7e3 ? 0x11u : 1u) << i;
     }
     // Colour exponent bias (Xenia: color_exp_bias_scale): the EDRAM store scales the PS output by
     // 2^bias. Conviction's HDR passes write 7e3 targets with +2/+5 and resolve with their own bias.

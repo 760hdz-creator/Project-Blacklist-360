@@ -130,12 +130,23 @@ SamplerState g_Samp[16] : register(s0);
 #define SCDA_LOOP_ATTR
 #endif
 
-float2 Dims2D(Texture2D<float4> t)
+// Guest texel size of fetch slot n (fetch constant dword 2: width - 1 bits 0-12, height - 1 bits 13-25) for
+// texel offsets, bilinear weights and pixel coordinates. The host size was wrong for resolve copies at an
+// internal scale: at Scale 4 the texture is 4x larger, so blur and bloom kernels (offsets in guest texels)
+// shrank to a quarter and glows got tight and over-bright. Host size when the slot holds no texture constant.
+float2 Dims2DSlot(Texture2D<float4> t, uint n)
 {
+    const uint d0 = 6 * n, d2 = 6 * n + 2;
+    if ((g_Fetch[d0 >> 2][d0 & 3] & 3) == 2)
+    {
+        const uint size = g_Fetch[d2 >> 2][d2 & 3];
+        return float2((size & 0x1FFF) + 1, ((size >> 13) & 0x1FFF) + 1);
+    }
     uint w, h;
     t.GetDimensions(w, h);
     return float2(w, h);
 }
+#define Dims2D(t) Dims2DSlot(g_Tex2D[t], t)
 
 #ifndef SCDA_VERTEX
 // PS memexport (eA = r32, eM0-4 = r33-37; Project Zero fresh fb50d74). Stream constant: eA.x = 0x40000000 |
@@ -169,16 +180,16 @@ void MemExport(float4 eA, float4 eM)
 #endif
 // 1D textures are bound as one-row 2D textures (DecodeTextureFetch: height 1).
 #define tfetch1D(t, s, u) TexSwizzle(SAMPLE(g_Tex2D[t], g_Samp[(s) & 15], float2(u, 0.5)), t)
-#define tfetch2D(t, s, uv, off) TexSwizzle(SAMPLE(g_Tex2D[t], g_Samp[(s) & 15], (uv) + (off) / Dims2D(g_Tex2D[t])), t)
+#define tfetch2D(t, s, uv, off) TexSwizzle(SAMPLE(g_Tex2D[t], g_Samp[(s) & 15], (uv) + (off) / Dims2D(t)), t)
 #define tfetch2DBicubic(t, s, uv, off) tfetch2D(t, s, uv, off)
-#define getWeights2D(t, s, uv, off) (isnan(uv) ? 0.0 : frac((uv) * Dims2D(g_Tex2D[t]) + (off) - 0.5))
+#define getWeights2D(t, s, uv, off) (isnan(uv) ? 0.0 : frac((uv) * Dims2D(t) + (off) - 0.5))
 // A 3D fetch of a 2D texture reads slice 0: the 2D binding (g_Tex3D itself is never bound).
 #define tfetch3D(t, s, uvw) TexExp((g_Tex3DIs2D >> (t)) & 1 ? SAMPLE(g_Tex2D[t], g_Samp[(s) & 15], (uvw).xy) : SAMPLE(g_Tex3D[t], g_Samp[(s) & 15], uvw), t)
 #define tfetchCube(t, s, uvw, cmd) TexExp(SAMPLE(g_TexCube[t], g_Samp[(s) & 15], (uvw).z ? (cmd).cubeMapDirections[1] : (cmd).cubeMapDirections[0]), t)
-#define getPixelCoord(t, uv) (Dims2D(g_Tex2D[t]) * (uv))
+#define getPixelCoord(t, uv) (Dims2D(t) * (uv))
 // Register LOD (SetTextureLod + use_register_lod): an explicit mip level.
 #define SAMPLE_LOD(tex, s, c, l) tex.SampleLevel(s, c, l)
-#define tfetch2DLod(t, s, uv, off, l) TexSwizzle(SAMPLE_LOD(g_Tex2D[t], g_Samp[(s) & 15], (uv) + (off) / Dims2D(g_Tex2D[t]), l), t)
+#define tfetch2DLod(t, s, uv, off, l) TexSwizzle(SAMPLE_LOD(g_Tex2D[t], g_Samp[(s) & 15], (uv) + (off) / Dims2D(t), l), t)
 #define tfetch3DLod(t, s, uvw, l) TexExp((g_Tex3DIs2D >> (t)) & 1 ? SAMPLE_LOD(g_Tex2D[t], g_Samp[(s) & 15], (uvw).xy, l) : SAMPLE_LOD(g_Tex3D[t], g_Samp[(s) & 15], uvw, l), t)
 #define tfetchCubeLod(t, s, uvw, cmd, l) TexExp(SAMPLE_LOD(g_TexCube[t], g_Samp[(s) & 15], (uvw).z ? (cmd).cubeMapDirections[1] : (cmd).cubeMapDirections[0], l), t)
 
@@ -442,7 +453,18 @@ void main(in uint iVertexId : SV_VertexID, out float4 oPos : SV_Position, out fl
             else
                 r.hlsl += "\n#define PARAM_GEN_POS(p) ((p) * g_PositionScale)\n";
             r.hlsl += R"HLSL(
-float4 Clamp7e3(float4 c, uint n) { return (g_ColorClamp >> n) & 1 ? float4(clamp(c.rgb, 0.0, 31.875), saturate(c.a)) : c; }
+// 7e3 store: rgb [0, 31.875], 7-bit mantissa (steps of 1/512 below 0.25), 2-bit alpha. Bits 4-7 also round
+// rgb to the 7e3 steps (near-black values become 0 as in EDRAM; the FP16 host target kept them).
+float3 Round7e3(float3 v) { float3 s = exp2(floor(log2(max(v, 0.25))) - 7.0); return round(v / s) * s; }
+float4 Clamp7e3(float4 c, uint n)
+{
+    if (!((g_ColorClamp >> n) & 1))
+        return c;
+    c = float4(clamp(c.rgb, 0.0, 31.875), saturate(c.a));
+    if ((g_ColorClamp >> (n + 4)) & 1)
+        c.rgb = Round7e3(c.rgb);
+    return c;
+}
 void main(in float4 iPos : SV_Position, in float4 iT[16] : TEXCOORD0, in bool iFace : SV_IsFrontFace,
     out float4 oC0 : SV_Target0, out float4 oC1 : SV_Target1, out float4 oC2 : SV_Target2, out float4 oC3 : SV_Target3 PS_DEPTH_PARAM)
 {
