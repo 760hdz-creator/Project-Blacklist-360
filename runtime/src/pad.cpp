@@ -153,6 +153,15 @@ void PadSetVibration(uint16_t low, uint16_t high)
     if (g_pad)
         // Not 0 ("until changed"): that also stops SDL resending it, and a DualShock 4 drops rumble
         // after ~5 s. Repeated calls with the same speeds only extend it.
-        SDL_RumbleGamepad(g_pad, low, high, kRumbleMs);
+    {
+        // Logged once each way, so a player's scda.log shows whether the pad took the rumble.
+        static bool loggedOk, loggedFail;
+        const bool ok = SDL_RumbleGamepad(g_pad, low, high, kRumbleMs);
+        if ((low || high) && !(ok ? loggedOk : loggedFail))
+        {
+            (ok ? loggedOk : loggedFail) = true;
+            RuntimeLog(ok ? "[input] SDL rumble %u/%u ok\n" : "[input] SDL rumble %u/%u failed: %s\n", low, high, ok ? "" : SDL_GetError());
+        }
+    }
 #endif
 }

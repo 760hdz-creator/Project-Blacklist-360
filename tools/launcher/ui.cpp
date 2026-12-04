@@ -791,6 +791,8 @@ void DrawVideoPanel()
     SettingCombo("HDR", "For HDR displays (turn HDR on in Windows too).", "Display", "HDR", "0", { { "Off", "0" }, { "On", "1" } });
     SettingCombo("Master volume", "The whole game's sound, on top of the game's own sliders. Also in-game: F1, Audio.", "Audio", "Volume", "100",
                  { { "100%", "100" }, { "80%", "80" }, { "60%", "60" }, { "40%", "40" }, { "20%", "20" } });
+    SettingCombo("Skip launcher", "Start the game directly; hold Shift while starting to see the launcher. Also in-game: F1, Update.",
+                 "Launcher", "SkipLauncher", "0", { { "Off", "0" }, { "On", "1" } });
 }
 
 void DrawControlsPanel()

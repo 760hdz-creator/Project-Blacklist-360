@@ -151,5 +151,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             return 2; // recomplauncher.json exit_codes: not set up
         return core::Play(dir) ? 0 : 3;
     }
+    // [Launcher] SkipLauncher=1 in the game's settings.ini (launcher Video panel or in-game F1, Update): an installed
+    // game starts at once. Shift held at start shows the launcher anyway.
+    if (argc <= 1 && !(GetAsyncKeyState(VK_SHIFT) & 0x8000) &&
+        GetPrivateProfileIntW(L"Launcher", L"SkipLauncher", 0, core::SettingsIni().c_str()))
+    {
+        const std::wstring dir = core::FindInstall();
+        if (core::IsInstallDir(dir) && core::Play(dir))
+            return 0;
+    }
     return ui::Run();
 }
