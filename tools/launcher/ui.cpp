@@ -78,7 +78,7 @@ core::Release g_release;
 std::atomic<int> g_releaseState; // 0 checking, 1 done
 bool g_updateRunning;
 
-enum Panel { PanelMap, PanelInstall, PanelVideo, PanelControls, PanelUpdate } g_panel = PanelMap;
+enum Panel { PanelMap, PanelInstall, PanelVideo, PanelControls, PanelUpdate, PanelLog } g_panel = PanelMap;
 
 // install form
 char g_disc1[1024], g_disc2[1024], g_tu[1024], g_instDir[1024];
@@ -569,13 +569,31 @@ bool CaptionButton(const char* id, int kind, ImVec2 pos, float w, float h)
     return click;
 }
 
+// Slot 02 reads INSTALL GAME FILES until the game is installed, then CHECK FOR UPDATES (unless renamed).
+std::string SlotLabel(int i)
+{
+    if (i == 1 && !g_dir.empty() && !strcmp(g_labels[i], kSlots[i].defLabel))
+        return "CHECK FOR UPDATES";
+    return g_labels[i];
+}
+
+void StartReleaseCheck()
+{
+    g_releaseState = 0;
+    std::thread([] {
+        g_release = core::CheckRelease();
+        g_releaseState = 1;
+        EmitQueue("{\"ev\":\"release\"}");
+    }).detach();
+}
+
 // ---- actions ----
 void Dispatch(int slot)
 {
     g_activeSlot = slot;
     FocusHotspot(kSlots[slot].hotspot);
     Play(slot == 5 ? g_sExit : g_sConfirm);
-    AddLog(std::string("DISPATCH [") + kSlots[slot].tag + "] :: \"" + g_labels[slot] + "\"", kCyan);
+    AddLog(std::string("DISPATCH [") + kSlots[slot].tag + "] :: \"" + SlotLabel(slot) + "\"", kCyan);
     switch (slot)
     {
     case 0:
@@ -590,12 +608,21 @@ void Dispatch(int slot)
         {
             SetStatus("MISSION LAUNCHED // HANDING OFF TO BLACKLIST.EXE", kGreen);
             AddLog("Game started: " + core::Utf8(g_dir) + "\\blacklist.exe", kGreen);
-            ShowWindow(g_hwnd, SW_MINIMIZE);
+            g_quit = true; // the launcher's job is done once the game runs
         }
         else
             AddLog("Could not start blacklist.exe.", kAmber);
         break;
-    case 1: g_panel = PanelInstall; break;
+    case 1:
+        if (g_dir.empty())
+            g_panel = PanelInstall;
+        else // installed: this slot checks for updates
+        {
+            g_panel = PanelUpdate;
+            if (g_releaseState != 0)
+                StartReleaseCheck();
+        }
+        break;
     case 2: g_panel = PanelVideo; break;
     case 3: g_panel = PanelControls; break;
     case 4:
@@ -780,6 +807,25 @@ void DrawControlsPanel()
 void DrawUpdatePanel()
 {
     const core::Release& r = g_release;
+    if (g_releaseState == 0)
+    {
+        PanelHeader("SMI UPLINK // UPDATE", ("INSTALLED v" + core::VersionUtf8() + " // CHECKING...").c_str());
+        return;
+    }
+    if (!r.newer)
+    {
+        PanelHeader("SMI UPLINK // UPDATE",
+                    ("INSTALLED v" + core::VersionUtf8() + (r.tag.empty() ? std::string() : " // LATEST v" + r.tag)).c_str());
+        const bool ok = r.ok || r.none;
+        ImGui::PushFont(g_fMonoSm);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ok ? kGreen : kAmber), "%s",
+                           ok ? "You have the latest version." : ("Could not check for updates: " + r.error).c_str());
+        ImGui::PopFont();
+        ImGui::Spacing();
+        if (SmiButton("CHECK AGAIN", 0, !g_busy))
+            StartReleaseCheck();
+        return;
+    }
     PanelHeader("SMI UPLINK // UPDATE", ("INSTALLED v" + core::VersionUtf8() + " // LATEST v" + r.tag).c_str());
     if (!r.title.empty())
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kGreen), "%s", r.title.c_str());
@@ -807,6 +853,65 @@ void DrawUpdatePanel()
     }
     if (r.assetUrl.empty())
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAmber), "This release has no Windows setup attached.");
+}
+
+// The game writes <install>\scda.log on every start (overwritten each run). The panel shows its last
+// 256 KB; attach the file to bug reports.
+std::string g_logText;
+bool g_logLoaded;
+std::wstring GameLogPath() { return g_dir.empty() ? std::wstring() : g_dir + L"\\scda.log"; }
+void LoadGameLog()
+{
+    g_logLoaded = true;
+    g_logText.clear();
+    const std::wstring path = GameLogPath();
+    FILE* f = path.empty() ? nullptr : _wfopen(path.c_str(), L"rb");
+    if (!f)
+        return;
+    _fseeki64(f, 0, SEEK_END);
+    const long long size = _ftelli64(f);
+    const long long keep = std::min<long long>(size, 256 * 1024);
+    _fseeki64(f, size - keep, SEEK_SET);
+    g_logText.resize(size_t(keep));
+    g_logText.resize(fread(g_logText.data(), 1, g_logText.size(), f));
+    fclose(f);
+    if (keep < size)
+        if (size_t nl = g_logText.find('\n'); nl != std::string::npos)
+            g_logText = "(start of the log cut: showing the last 256 KB)\n" + g_logText.substr(nl + 1);
+}
+
+void DrawLogPanel()
+{
+    if (!g_logLoaded)
+        LoadGameLog();
+    PanelHeader("GAME LOG", g_dir.empty() ? "THE GAME IS NOT INSTALLED" : (core::Utf8(GameLogPath()) + " // WRITTEN EACH TIME THE GAME STARTS").c_str());
+    ImGui::PushFont(g_fMonoSm);
+    ImGui::BeginChild("log", { 0, ImGui::GetContentRegionAvail().y - 44 * g_s }, ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+    if (g_logText.empty())
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kMuted), "No log yet: start the game once, then refresh.");
+    else
+    {
+        ImGui::TextUnformatted(g_logText.data(), g_logText.data() + g_logText.size());
+        static size_t lastSize;
+        if (lastSize != g_logText.size())
+            ImGui::SetScrollHereY(1.0f), lastSize = g_logText.size();
+    }
+    ImGui::EndChild();
+    ImGui::PopFont();
+    if (SmiButton("REFRESH"))
+        LoadGameLog();
+    ImGui::SameLine();
+    if (SmiButton("COPY LOG", 0, !g_logText.empty()))
+    {
+        ImGui::SetClipboardText(g_logText.c_str());
+        AddLog("Game log copied to the clipboard.", kGreen);
+    }
+    ImGui::SameLine();
+    if (SmiButton("OPEN LOG FOLDER", 0, !g_dir.empty()))
+    {
+        const std::wstring args = L"/select,\"" + GameLogPath() + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+    }
 }
 
 // ---- the frame ----
@@ -894,6 +999,12 @@ void Frame()
     {
         g_sfx = !g_sfx;
         IniSet(LauncherIni(), "Launcher", "Sfx", g_sfx ? "1" : "0");
+        Play(g_sConfirm);
+    }
+    if (rightButton("##log", "GAME LOG", kAmber, g_panel == PanelLog))
+    {
+        g_panel = PanelLog;
+        LoadGameLog();
         Play(g_sConfirm);
     }
     if (rightButton("##edit", g_editAll ? "DONE EDITING" : "EDIT LABELS", kAmber, g_editAll))
@@ -1081,11 +1192,12 @@ void Frame()
             }
             else
             {
-                std::string lbl = g_labels[i];
+                const std::string full = SlotLabel(i);
+                std::string lbl = full;
                 // fit: shorten with an ellipsis
                 while (lbl.size() > 1 && TextW(g_fDisplaySm, lbl.c_str(), 1.1f) > iw - 50 * s)
                     lbl.pop_back();
-                if (lbl.size() < strlen(g_labels[i]))
+                if (lbl.size() < full.size())
                     lbl += "...";
                 Text(dl, g_fDisplaySm, { aa.x + 14 * s, aa.y + bh * 0.5f + 1 * s }, kWhite, lbl.c_str(), 1.1f);
             }
@@ -1171,6 +1283,7 @@ void Frame()
         case PanelVideo: DrawVideoPanel(); break;
         case PanelControls: DrawControlsPanel(); break;
         case PanelUpdate: DrawUpdatePanel(); break;
+        case PanelLog: DrawLogPanel(); break;
         default: break;
         }
         ImGui::EndChild();
@@ -1568,7 +1681,7 @@ int Main(const std::wstring& updateDir, bool updatePlay)
     }
     if (const char* p = getenv("BL_LAUNCHER_PANEL"))
         g_panel = !strcmp(p, "install") ? PanelInstall : !strcmp(p, "video") ? PanelVideo : !strcmp(p, "controls") ? PanelControls
-                : !strcmp(p, "update") ? PanelUpdate : PanelMap;
+                : !strcmp(p, "update") ? PanelUpdate : !strcmp(p, "log") ? PanelLog : PanelMap;
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
