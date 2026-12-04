@@ -5,6 +5,20 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-03 ~10:30 PM: user's first test play (log copy out/user1/, their settings scratch/user_settings.ini)
+- Reported: intro no sound; sound loud / in-game slider "doesn't work right"; videos/cutscenes with missing
+  textures and see-through characters; prologue water not water-like; Sam's green light too bright, shadows not
+  dark; launcher should close on launch, swap INSTALL for CHECK FOR UPDATES once installed, add a log view.
+- DONE: launcher (7afca83). AUDIO (4ff90c5): two XAudio render clients (Bink + Dare); only the last was pumped
+  -> videos silent (boot263 dump silent from 40 s; boot264 sound throughout). tools/audio_levels.py.
+  [Audio] Volume (F1 Audio tab + launcher), host master volume.
+- BINK IS FINE: 01_Intro.bik / 02_Post_GamePlay.bik are Bink 1 (BIKi); PyAV (pip av) decodes them; game frames
+  match the reference decode (out/shots265 cmp_*.png, out/shots266 cmp_post.png). The see-through soldier at
+  intro frame 13000 is in the original video. In-engine cutscenes at Scale 1 look right (boot266, 36000-42000).
+  boot267 = same route at the user's settings (Scale 4, 60 fps, NIS) to look for scale-only glitches.
+- LIGHTING: the game's brightness calibration (boot266 frame 43000) box values 3 / 9 / 15 over black text at
+  the default slider. Experiment SCDA_7E3_ROUND=1 (translator v31): round 7e3 RT output to the EDRAM's steps.
+
 ## 2026-12-03 ~11 PM: STATUS = TESTING (README badges, homepage card). App icon = goggles tile (tools/launcher/app_icon.png), also the launcher header logo.
 
 ## 2026-12-03 ~10:30 PM: button prompts per controller

@@ -238,6 +238,17 @@ static uint32_t ParseLanguage(std::string value)
     return GameLanguageName(n) ? n : 0;
 }
 
+uint32_t AudioVolumeSetting()
+{
+    uint32_t v = 100;
+    ForEachSetting(SettingsPath(), "audio", [&](const std::string& key, const std::string& value)
+    {
+        if (key == "volume")
+            v = uint32_t(std::clamp(atoi(value.c_str()), 0, 100));
+    });
+    return v;
+}
+
 uint32_t GameLanguage()
 {
     static const uint32_t id = []

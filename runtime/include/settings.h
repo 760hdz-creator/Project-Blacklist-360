@@ -71,6 +71,10 @@ struct UpdateSettings
 DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini); // defaults if missing/invalid
 InputSettings LoadInputSettings(const std::filesystem::path& ini);     // [Input] MouseLook, MouseSensitivity, MouseInvertY, PlayStationNative, ButtonPrompts
 UpdateSettings LoadUpdateSettings(const std::filesystem::path& ini);
+// [Audio] Volume=0..100 (percent, default 100): host master volume over the game's own mix (F1 Audio tab).
+uint32_t AudioVolumeSetting();
+// Applies a master volume (0..1) to the host output now (audio.cpp).
+void AudioSetVolume(float volume);
 // [General] Language=English|French|German|Spanish|Italian (or the X_LANGUAGE number):
 // the console language the title is told (XGetLanguage, XCONFIG_USER_LANGUAGE). Default English (1).
 // Applies on the next start. Env SCDA_LANGUAGE overrides (tests).

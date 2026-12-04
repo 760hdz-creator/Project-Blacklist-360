@@ -6,11 +6,13 @@
 // SCDA_DUMP_AUDIO=<file.wav> writes every submitted frame (6 channels, float) for checks.
 #include <windows.h>
 #include <xaudio2.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <runtime.h>
+#include <settings.h>
 #include <thread_context.h>
 #include <title.h>
 #include <watchdog.h>
@@ -179,9 +181,20 @@ void OpenOutput()
         g_voice = nullptr;
         return;
     }
-    RuntimeLog("[audio] XAudio2 output 48000 Hz stereo\n");
+    g_voice->SetVolume(AudioVolumeSetting() / 100.0f);
+    RuntimeLog("[audio] XAudio2 output 48000 Hz stereo, volume %u%%\n", AudioVolumeSetting());
+}
 }
 
+void AudioSetVolume(float volume)
+{
+    std::lock_guard lock(g_outLock);
+    if (g_voice)
+        g_voice->SetVolume(std::clamp(volume, 0.0f, 1.0f));
+}
+
+namespace
+{
 // RIFF header for g_dumpFrames frames of 6-channel float, rewritten after each frame so a killed
 // run still leaves a valid file.
 void WriteDumpHeader()

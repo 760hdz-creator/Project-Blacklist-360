@@ -46,7 +46,7 @@ DisplaySettings g_settings; // as shown in the menu and saved to settings.ini
 ID3D11Device* g_device;      // the ImGui DX11 backend's (a lost device makes a new one)
 bool g_imgui;
 int g_openTab = -1; // SCDA_MENU=<0-3>: the menu starts open on that tab (unattended checks)
-constexpr int kTabs = 4;
+constexpr int kTabs = 5;
 int g_tabStep = 0;  // L1/R1 (LB/RB) pressed in the menu: -1 previous tab, +1 next
 
 // Update notification: shown once, when the check has answered and the player has signed in at the
@@ -464,6 +464,18 @@ void ControlsTab()
     }
 }
 
+void AudioTab()
+{
+    static int volume = -1; // percent; read once, then follows the slider
+    if (volume < 0)
+        volume = int(AudioVolumeSetting());
+    if (ImGui::SliderInt("Master volume", &volume, 0, 100, "%d%%"))
+        AudioSetVolume(volume / 100.0f);
+    if (ImGui::IsItemDeactivatedAfterEdit())
+        SaveSetting(SettingsPath(), "Audio", "Volume", std::to_string(volume));
+    Hint("The whole game's sound, on top of the game's own Music / Effects / Voice sliders.");
+}
+
 void UpdateTab()
 {
     const updater::Status st = updater::Get();
@@ -561,9 +573,15 @@ void Menu()
             }
             else if (current == 2)
                 g_capture = -1; // left the Controls tab
-            if (ImGui::BeginTabItem("Update", nullptr, tab(3)))
+            if (ImGui::BeginTabItem("Audio", nullptr, tab(3)))
             {
                 current = 3;
+                AudioTab();
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Update", nullptr, tab(4)))
+            {
+                current = 4;
                 UpdateTab();
                 ImGui::EndTabItem();
             }

@@ -789,6 +789,8 @@ void DrawVideoPanel()
     SettingCombo("Brightness", "Display gamma on top of the game's own brightness.", "Display", "Gamma", "100",
                  { { "Original", "100" }, { "Brighter", "120" }, { "Brightest", "140" }, { "Darker", "85" } });
     SettingCombo("HDR", "For HDR displays (turn HDR on in Windows too).", "Display", "HDR", "0", { { "Off", "0" }, { "On", "1" } });
+    SettingCombo("Master volume", "The whole game's sound, on top of the game's own sliders. Also in-game: F1, Audio.", "Audio", "Volume", "100",
+                 { { "100%", "100" }, { "80%", "80" }, { "60%", "60" }, { "40%", "40" }, { "20%", "20" } });
 }
 
 void DrawControlsPanel()
