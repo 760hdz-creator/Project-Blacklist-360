@@ -29,8 +29,14 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 - RUMBLE: XamInputSetState -> XInput + SDL3 (user's DualSense got 65534/0). SDL success/failure logged once.
 - LAUNCHER (3895b3b): [Launcher] SkipLauncher (launcher + F1 Update tab, Shift shows launcher), game starts
   CREATE_NO_WINDOW and hides an own console. F1 tabs scroll above the footer with wrapped text.
-- OPEN: prologue water (creek ps 172735b2900cf48d samples the engine's 8x8 default cube on s9: find why the
-  real reflection cube is not bound); "some textures looked bad" in the first map.
+- WATER (creek, boot275-279, frame 31200 route_creek.txt): no forward water shader in this frame (172735 is
+  S_FUE's). Pixel watch (620,370) on the stream: G-buffer draw 290 ps e625cf0dc406752c (5 layers 1024^2, DXN
+  normals, cube s9 0B765000 128^2) then the lighting composite; nothing draws over it after. Same picture with
+  SCDA_QUERY_ALL_VISIBLE=1 + SCDA_NO_CULL=1 (boot279): not culled. No reference to compare: parked.
+- SMI CUTSCENE (user: odd character textures, black spots on Sam's face): boot278 = 47 frames 36000-43000 at
+  the user's settings. 03_0012_SE_SMI.bik is the SMI data screens; the character cards (Charlie, Briggs,
+  Grim) are in-engine. No glitch seen in those frames. Asked the user for a screenshot.
+- OPEN: "some textures looked bad" in the first map.
 
 ## 2026-12-03 ~11 PM: STATUS = TESTING (README badges, homepage card). App icon = goggles tile (tools/launcher/app_icon.png), also the launcher header logo.
 
