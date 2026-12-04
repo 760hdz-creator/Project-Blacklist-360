@@ -2,6 +2,7 @@
 // shortcut: XMsg requests succeed without doing anything. Content enumerators (content.cpp) return
 // their items; any other enumeration returns none.
 #include <windows.h>
+#include <achievements.h>
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -131,6 +132,13 @@ SCDA_IMPORT(XamEnumerate)
 SCDA_IMPORT(XMsgStartIORequest)
 {
     RuntimeLog("[xam] XMsgStartIORequest app 0x%X msg 0x%X\n", ctx.r3.u32, ctx.r4.u32);
+    // XUserWriteAchievements: app 0xFB msg 0xB0008, buffer {u32 count, XUSER_ACHIEVEMENT* {u32 user, u32 id}}.
+    if (ctx.r3.u32 == 0xFB && ctx.r4.u32 == 0xB0008 && ctx.r6.u32)
+        for (uint32_t i = 0, n = GuestLoad32(ctx.r6.u32), p = GuestLoad32(ctx.r6.u32 + 4); i < n && i < 64 && p; i++)
+        {
+            RuntimeLog("[xam]   achievement user %u id %u\n", GuestLoad32(p + i * 8), GuestLoad32(p + i * 8 + 4));
+            AchievementsUnlock(GuestLoad32(p + i * 8 + 4));
+        }
     if (uint32_t ov = ctx.r5.u32)
     {
         CompleteOverlapped(ov, kErrorSuccess, 0);

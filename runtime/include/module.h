@@ -9,3 +9,6 @@ extern uint32_t g_xexHeader;
 // Entry layout (Xenia X_LDR_DATA_TABLE_ENTRY): DllBase 0x18, ImageBase 0x1C, SizeOfImage 0x20,
 // EntryPoint 0x3C, XexHeaderBase 0x58.
 void SetupExecutableModule(uint32_t moduleHandleVar, uint32_t header);
+
+// The title's XDBF (SPA) resource: guest address and size, 0 when absent.
+uint32_t XexXdbfResource(uint32_t* size);

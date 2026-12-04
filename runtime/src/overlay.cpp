@@ -23,6 +23,8 @@
 #include <runtime.h>
 #include "overlay.h"
 #include "updater.h"
+#include <achievements.h>
+#include <map>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -45,8 +47,8 @@ HWND g_hwnd;
 DisplaySettings g_settings; // as shown in the menu and saved to settings.ini
 ID3D11Device* g_device;      // the ImGui DX11 backend's (a lost device makes a new one)
 bool g_imgui;
-int g_openTab = -1; // SCDA_MENU=<0-3>: the menu starts open on that tab (unattended checks)
-constexpr int kTabs = 5;
+int g_openTab = -1; // SCDA_MENU=<0-5>: the menu starts open on that tab (unattended checks)
+constexpr int kTabs = 6;
 int g_tabStep = 0;  // L1/R1 (LB/RB) pressed in the menu: -1 previous tab, +1 next
 
 // Update notification: shown once, when the check has answered and the player has signed in at the
@@ -526,6 +528,160 @@ void UpdateTab()
     if (st.state == S::Available && !st.assetUrl.empty())
         ImGui::TextDisabled("Installing closes the game: save first. Game data, settings and saves stay.");
     ImGui::TextDisabled("Releases: %s", updater::ReleasePageUrl().c_str());
+    ImGui::Spacing();
+    ImGui::Separator();
+    // [Launcher] SkipLauncher in settings.ini: the launcher reads it at start (tools/launcher/main.cpp).
+    static int skip = -1;
+    if (skip < 0)
+        skip = GetPrivateProfileIntW(L"Launcher", L"SkipLauncher", 0, SettingsPath().c_str()) ? 1 : 0;
+    bool on = skip != 0;
+    if (ImGui::Checkbox("Skip the launcher (start the game directly)", &on))
+    {
+        skip = on ? 1 : 0;
+        SaveSetting(SettingsPath(), "Launcher", "SkipLauncher", on ? "1" : "0");
+    }
+    Hint("The launcher opens the game at once. Hold Shift while starting it to see the launcher anyway.");
+}
+
+// Achievement icons (XDBF PNGs) as ImGui textures, per device (a new device drops them).
+std::map<uint32_t, ID3D11ShaderResourceView*> g_icons;
+
+void DropIcons()
+{
+    for (auto& [id, srv] : g_icons)
+        if (srv)
+            srv->Release();
+    g_icons.clear();
+}
+
+ImTextureID Icon(uint32_t imageId)
+{
+    auto [it, added] = g_icons.try_emplace(imageId, nullptr);
+    if (added && g_device)
+    {
+        uint32_t w = 0, h = 0;
+        const std::vector<uint32_t> rgba = DecodePngRgba(AchievementImage(imageId), w, h);
+        if (!rgba.empty())
+        {
+            D3D11_TEXTURE2D_DESC desc{};
+            desc.Width = w, desc.Height = h, desc.MipLevels = 1, desc.ArraySize = 1;
+            desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            desc.SampleDesc.Count = 1;
+            desc.Usage = D3D11_USAGE_IMMUTABLE;
+            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            D3D11_SUBRESOURCE_DATA init{ rgba.data(), w * 4, 0 };
+            ID3D11Texture2D* tex = nullptr;
+            if (SUCCEEDED(g_device->CreateTexture2D(&desc, &init, &tex)))
+            {
+                g_device->CreateShaderResourceView(tex, nullptr, &it->second);
+                tex->Release();
+            }
+        }
+    }
+    return (ImTextureID)it->second;
+}
+
+// Unlock toast: top centre (the game draws its prompts along the bottom), one at a time, kAchievementSeconds each.
+constexpr double kAchievementSeconds = 6.0;
+Achievement g_achToast;
+bool g_achShowing;
+std::chrono::steady_clock::time_point g_achSince;
+
+bool AchievementToastActive()
+{
+    if (g_achShowing &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - g_achSince).count() > kAchievementSeconds)
+        g_achShowing = false;
+    if (!g_achShowing && AchievementsPopToast(g_achToast))
+    {
+        g_achShowing = true;
+        g_achSince = std::chrono::steady_clock::now();
+    }
+    return g_achShowing;
+}
+
+void AchievementToast()
+{
+    if (!AchievementToastActive())
+        return;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + em * 1.5f), ImGuiCond_Always,
+                            ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.85f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
+    if (ImGui::Begin("##achievement toast", nullptr, flags))
+    {
+        if (ImTextureID icon = Icon(g_achToast.imageId))
+        {
+            ImGui::Image(icon, ImVec2(em * 2.6f, em * 2.6f));
+            ImGui::SameLine();
+        }
+        ImGui::BeginGroup();
+        ImGui::TextColored(ImVec4(0.55f, 0.95f, 0.55f, 1.0f), "Achievement unlocked");
+        ImGui::Text("%uG - %s", g_achToast.gamerscore, g_achToast.name.c_str());
+        ImGui::EndGroup();
+    }
+    ImGui::End();
+}
+
+void AchievementsTab()
+{
+    std::vector<Achievement> list = AchievementsList();
+    std::stable_partition(list.begin(), list.end(), [](const Achievement& a) { return a.unlockedAt != 0; }); // unlocked first
+    if (list.empty())
+    {
+        ImGui::TextDisabled("No achievement data (the game has not started yet).");
+        return;
+    }
+    // Multiplayer-only ones last (never reachable here).
+    std::stable_partition(list.begin(), list.end(), [](const Achievement& a) { return !a.multiplayer; });
+    uint32_t got = 0, count = 0, score = 0, total = 0;
+    for (const Achievement& a : list)
+    {
+        if (a.multiplayer)
+            continue;
+        count++, total += a.gamerscore;
+        if (a.unlockedAt)
+            got++, score += a.gamerscore;
+    }
+    ImGui::Text("%u / %u unlocked, %u / %u G", got, count, score, total);
+    ImGui::TextDisabled("Kept on this PC only.");
+    const float em = ImGui::GetFontSize();
+    if (ImGui::BeginChild("achievements", ImVec2(0.0f, 0.0f), ImGuiChildFlags_NavFlattened))
+    {
+        bool mpHeader = false;
+        for (const Achievement& a : list)
+        {
+            if (a.multiplayer && !mpHeader)
+            {
+                mpHeader = true;
+                ImGui::Separator();
+                ImGui::TextDisabled("Multiplayer (not in this recomp)");
+            }
+            ImGui::PushID(a.id);
+            const ImVec4 tint = a.unlockedAt ? ImVec4(1, 1, 1, 1) : ImVec4(0.35f, 0.35f, 0.35f, 1);
+            if (ImTextureID icon = Icon(a.imageId))
+                ImGui::ImageWithBg(icon, ImVec2(em * 2.2f, em * 2.2f), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint);
+            else
+                ImGui::Dummy(ImVec2(em * 2.2f, em * 2.2f));
+            ImGui::SameLine();
+            ImGui::BeginGroup();
+            // Secret ones (no "how to" text) stay hidden until unlocked.
+            const bool secret = a.howTo.empty() && !a.unlockedAt;
+            if (a.unlockedAt)
+                ImGui::Text("%s  (%uG)", a.name.c_str(), a.gamerscore);
+            else
+                ImGui::TextDisabled("%s  (%uG)", secret ? "Secret achievement" : a.name.c_str(), a.gamerscore);
+            ImGui::TextDisabled("%s", a.unlockedAt ? a.description.c_str() : secret ? "Keep playing to unlock." : a.howTo.c_str());
+            ImGui::EndGroup();
+            // A focusable row so the pad can scroll the list.
+            ImGui::Selectable("##row", false, ImGuiSelectableFlags_None, ImVec2(0.0f, 1.0f));
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
 }
 
 void Menu()
@@ -533,7 +689,7 @@ void Menu()
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(em * 40.0f, em * 30.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(std::min(em * 40.0f, vp->WorkSize.x * 0.95f), std::min(em * 30.0f, vp->WorkSize.y * 0.9f)), ImGuiCond_Always);
     if (ImGui::Begin("Extra Settings - Splinter Cell: Blacklist Recomp", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse))
     {
         const DisplaySettings before = g_settings;
@@ -551,40 +707,28 @@ void Menu()
         if (ImGui::BeginTabBar("tabs"))
         {
             auto tab = [](int i) { return g_openTab == i ? ImGuiTabItemFlags_SetSelected : 0; };
-            if (ImGui::BeginTabItem("Display", nullptr, tab(0)))
+            // Each tab scrolls in the space above the footer, text wrapped at its edge: nothing runs under the
+            // footer or off the window (the Update tab's long lines did, 2026-12-03 test play).
+            auto body = [&](const char* name, int i, auto&& draw)
             {
-                current = 0;
-                DisplayTab(g_settings);
-                ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem("Graphics", nullptr, tab(1)))
-            {
-                current = 1;
-                GraphicsTab(g_settings);
-                ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem("Controls", nullptr, tab(2)))
-            {
-                current = 2;
-                ImGui::BeginChild("controls", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing() * 2.6f));
-                ControlsTab();
+                if (!ImGui::BeginTabItem(name, nullptr, tab(i)))
+                    return false;
+                current = i;
+                ImGui::BeginChild("body", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing() * 2.6f), ImGuiChildFlags_NavFlattened);
+                ImGui::PushTextWrapPos(0.0f);
+                draw();
+                ImGui::PopTextWrapPos();
                 ImGui::EndChild();
                 ImGui::EndTabItem();
-            }
-            else if (current == 2)
+                return true;
+            };
+            body("Display", 0, [] { DisplayTab(g_settings); });
+            body("Graphics", 1, [] { GraphicsTab(g_settings); });
+            if (!body("Controls", 2, [] { ControlsTab(); }) && current == 2)
                 g_capture = -1; // left the Controls tab
-            if (ImGui::BeginTabItem("Audio", nullptr, tab(3)))
-            {
-                current = 3;
-                AudioTab();
-                ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem("Update", nullptr, tab(4)))
-            {
-                current = 4;
-                UpdateTab();
-                ImGui::EndTabItem();
-            }
+            body("Audio", 3, [] { AudioTab(); });
+            body("Achievements", 4, [] { AchievementsTab(); });
+            body("Update", 5, [] { UpdateTab(); });
             ImGui::EndTabBar();
             g_openTab = -1;
         }
@@ -768,6 +912,7 @@ void Draw()
     {
         if (g_device)
             ImGui_ImplDX11_Shutdown();
+        DropIcons();
         g_device = g_renderer->Device();
         ImGui_ImplDX11_Init(g_device, g_renderer->Context());
     }
@@ -790,6 +935,7 @@ void Draw()
         Menu();
     else
         Toast();
+    AchievementToast();
     ImGui::Render();
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 }
@@ -804,7 +950,7 @@ void OverlayAttach(D3D11Renderer& renderer, HWND hwnd, const DisplaySettings& se
     Apply(g_settings);
     if (const char* menu = getenv("SCDA_MENU"))
     {
-        g_openTab = std::clamp(atoi(menu), 0, 2);
+        g_openTab = std::clamp(atoi(menu), 0, kTabs - 1);
         g_open = true;
         SetInputBlocked(true);
     }
@@ -824,7 +970,7 @@ void OverlayAttach(D3D11Renderer& renderer, HWND hwnd, const DisplaySettings& se
         Apply(g_settings);
         PollPadCombo();
         // Nothing to draw: no ImGui frame at all (the plain game image, no cost).
-        if (!g_open && !ToastVisible())
+        if (!g_open && !ToastVisible() && !AchievementToastActive())
             return;
         if (!g_imgui)
             InitImGui();
