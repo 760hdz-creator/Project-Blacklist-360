@@ -151,7 +151,12 @@ SCDA_IMPORT(XMsgInProcessCall)
 {
     constexpr uint32_t kAppXmp = 0xFA, kXmpGetStatus = 0x00070009, kXmpStateIdle = 0;
     const bool getStatus = ctx.r3.u32 == kAppXmp && ctx.r4.u32 == kXmpGetStatus;
-    if (!getStatus) // XMPGetStatus is polled every few frames: handled silently
+    // XMPGetStatus and the XLiveBase pair 0x58004 / 0x58023 are polled every frame (340k lines in a
+    // 1-hour play log): logged once.
+    const bool polled = getStatus || (ctx.r3.u32 == 0xFC && (ctx.r4.u32 == 0x00058004 || ctx.r4.u32 == 0x00058023));
+    static std::atomic<uint32_t> s_loggedPolls;
+    const uint32_t pollBit = getStatus ? 1 : ctx.r4.u32 == 0x00058004 ? 2 : 4;
+    if (!polled || !(s_loggedPolls.fetch_or(pollBit) & pollBit))
         RuntimeLog("[xam] XMsgInProcessCall app 0x%X msg 0x%X\n", ctx.r3.u32, ctx.r4.u32);
     if (getStatus && ctx.r5.u32)
         if (uint32_t state = GuestLoad32(ctx.r5.u32 + 4))

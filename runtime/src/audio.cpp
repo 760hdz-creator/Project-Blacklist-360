@@ -16,11 +16,20 @@
 #include <watchdog.h>
 
 
-constexpr uint32_t kDriverHandle = 0x41550000;
+constexpr uint32_t kDriverHandle = 0x41550000; // + client slot
 constexpr uint32_t kAudioThreadId = 0x101;
+constexpr int kMaxClients = 8;
 
-static std::atomic<uint32_t> g_callback, g_callbackArg;
+// Render clients: one per guest XAudio engine. Blacklist runs two at once (Bink's and the Dare sound
+// engine's); the hardware mixes every client's frame. Only the last one ran before, so video sound
+// (the first engine) starved: no sound in the intro (2026-12-03 test play).
+struct Client
+{
+    std::atomic<uint32_t> callback{ 0 }, arg{ 0 };
+};
+static Client g_clients[kMaxClients];
 static std::atomic<bool> g_pumpStarted;
+static void FlushMix();
 
 // A title thread (title.h): it stops with the title; the next instance's client registration
 // starts it again on the same guest context (service region, allocated once).
@@ -52,18 +61,22 @@ static DWORD WINAPI AudioPump(void*)
         next.QuadPart += period;
         if (now.QuadPart > next.QuadPart + period * 8)
             next.QuadPart = now.QuadPart + period;
-        if (uint32_t cb = g_callback.load())
-        {
-            ctx->r3.u64 = g_callbackArg.load();
-            (PPC_LOOKUP_FUNC(g_base, cb))(*ctx, g_base);
-        }
+        // Each client renders and submits its frame from its callback; the frames are summed, then output.
+        for (Client& c : g_clients)
+            if (uint32_t cb = c.callback.load())
+            {
+                ctx->r3.u64 = c.arg.load();
+                (PPC_LOOKUP_FUNC(g_base, cb))(*ctx, g_base);
+            }
+        FlushMix();
     }
 }
 
-// Title relaunch (the pump has stopped with the title): the new instance registers its own client.
+// Title relaunch (the pump has stopped with the title): the new instance registers its own clients.
 void AudioReset()
 {
-    g_callback = 0;
+    for (Client& c : g_clients)
+        c.callback = 0;
     g_pumpStarted = false;
 }
 
@@ -71,27 +84,52 @@ void AudioReset()
 SCDA_IMPORT(XAudioRegisterRenderDriverClient)
 {
     uint32_t info = ctx.r3.u32, pDriver = ctx.r4.u32;
+    int slot = 0;
+    while (slot < kMaxClients && g_clients[slot].callback.load())
+        slot++;
+    if (slot == kMaxClients)
+    {
+        RuntimeLog("[audio] too many render clients\n");
+        ctx.r3.u64 = 0x80004005;
+        return;
+    }
     // The hardware hands the callback a pointer to a cell holding the argument, not the argument
     // itself (Xenia: wrapped_callback_arg; Conviction's callback does `this = *r3`).
     const uint32_t cell = GuestAllocVirtual(4, 4);
     GuestStore32(cell, GuestLoad32(info + 4));
-    g_callbackArg = cell;
-    g_callback = GuestLoad32(info);
-    GuestStore32(pDriver, kDriverHandle);
-    RuntimeLog("[audio] client callback 0x%08X arg 0x%08X\n", g_callback.load(), g_callbackArg.load());
+    g_clients[slot].arg = cell;
+    g_clients[slot].callback = GuestLoad32(info);
+    GuestStore32(pDriver, kDriverHandle + slot);
+    RuntimeLog("[audio] client %d callback 0x%08X arg 0x%08X\n", slot, GuestLoad32(info), cell);
     if (!g_pumpStarted.exchange(true))
         CloseHandle(CreateThread(nullptr, 16 * 1024 * 1024, AudioPump, nullptr, 0, nullptr));
     ctx.r3.u64 = 0;
 }
 
+// XAudioUnregisterRenderDriverClient(Driver)
 SCDA_IMPORT(XAudioUnregisterRenderDriverClient)
 {
-    g_callback = 0;
+    const uint32_t slot = ctx.r3.u32 - kDriverHandle;
+    if (slot < uint32_t(kMaxClients))
+        g_clients[slot].callback = 0;
+    RuntimeLog("[audio] client %d unregistered\n", int(slot));
     ctx.r3.u64 = 0;
 }
 
 // A frame: 6 channels (FL FR C LFE BL BR) one after another, 256 big-endian floats each.
 constexpr int kFrameSamples = 256, kFrameChannels = 6;
+
+// 6 interleaved channels -> stereo.
+void AudioDownmix(const float* six, float* stereo)
+{
+    constexpr float k = 0.7071f;
+    for (int i = 0; i < kFrameSamples; i++)
+    {
+        const float* f = &six[i * kFrameChannels];
+        stereo[i * 2] = f[0] + k * f[2] + k * f[4];
+        stereo[i * 2 + 1] = f[1] + k * f[2] + k * f[5];
+    }
+}
 
 // Planar big-endian 6 channels -> interleaved host floats (6ch) and a stereo downmix.
 void AudioConvertFrame(const uint8_t* guest, float* six, float* stereo)
@@ -103,13 +141,7 @@ void AudioConvertFrame(const uint8_t* guest, float* six, float* stereo)
             uint32_t v = __builtin_bswap32(in[c * kFrameSamples + i]);
             memcpy(&six[i * kFrameChannels + c], &v, 4);
         }
-    constexpr float k = 0.7071f;
-    for (int i = 0; i < kFrameSamples; i++)
-    {
-        const float* f = &six[i * kFrameChannels];
-        stereo[i * 2] = f[0] + k * f[2] + k * f[4];
-        stereo[i * 2 + 1] = f[1] + k * f[2] + k * f[5];
-    }
+    AudioDownmix(six, stereo);
 }
 
 // Host output: one 48 kHz stereo float source voice, buffers from a ring XAudio2 reads in place.
@@ -169,34 +201,53 @@ void WriteDumpHeader()
 }
 }
 
+// Sum of the clients' frames for the current tick (interleaved 6 channels), output by FlushMix.
+static float g_mix[kFrameSamples * kFrameChannels];
+static int g_mixClients;
+
 // XAudioSubmitRenderDriverFrame(Driver, Samples)
 SCDA_IMPORT(XAudioSubmitRenderDriverFrame)
 {
-    float six[kFrameSamples * kFrameChannels];
+    float six[kFrameSamples * kFrameChannels], stereo[kFrameSamples * 2];
+    std::lock_guard lock(g_outLock);
+    if (ctx.r4.u32)
+    {
+        AudioConvertFrame(static_cast<const uint8_t*>(GuestPtr(ctx.r4.u32)), six, stereo);
+        for (int i = 0; i < kFrameSamples * kFrameChannels; i++)
+            g_mix[i] = g_mixClients ? g_mix[i] + six[i] : six[i];
+        g_mixClients++;
+    }
+    ctx.r3.u64 = 0;
+}
+
+// One tick's mix to the host voice (and the dump). Nothing submitted: nothing output, as before.
+static void FlushMix()
+{
     std::lock_guard lock(g_outLock);
     if (!g_outTried)
         OpenOutput();
-    if (ctx.r4.u32 && (g_voice || g_dump))
+    if (!g_mixClients)
+        return;
+    g_mixClients = 0;
+    if (!g_voice && !g_dump)
+        return;
+    float* stereo = g_ring[g_ringNext];
+    AudioDownmix(g_mix, stereo);
+    if (g_dump)
     {
-        float* stereo = g_ring[g_ringNext];
-        AudioConvertFrame(static_cast<const uint8_t*>(GuestPtr(ctx.r4.u32)), six, stereo);
-        if (g_dump)
-        {
-            fwrite(six, sizeof(six), 1, g_dump);
-            g_dumpFrames++;
-            WriteDumpHeader();
-        }
-        XAUDIO2_VOICE_STATE state;
-        if (g_voice && (g_voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED), state.BuffersQueued < kMaxQueued))
-        {
-            XAUDIO2_BUFFER buffer{};
-            buffer.AudioBytes = sizeof(g_ring[0]);
-            buffer.pAudioData = reinterpret_cast<const BYTE*>(stereo);
-            g_voice->SubmitSourceBuffer(&buffer);
-            g_ringNext = (g_ringNext + 1) % kRing;
-        }
+        fwrite(g_mix, sizeof(g_mix), 1, g_dump);
+        g_dumpFrames++;
+        WriteDumpHeader();
     }
-    ctx.r3.u64 = 0;
+    XAUDIO2_VOICE_STATE state;
+    if (g_voice && (g_voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED), state.BuffersQueued < kMaxQueued))
+    {
+        XAUDIO2_BUFFER buffer{};
+        buffer.AudioBytes = sizeof(g_ring[0]);
+        buffer.pAudioData = reinterpret_cast<const BYTE*>(stereo);
+        g_voice->SubmitSourceBuffer(&buffer);
+        g_ringNext = (g_ringNext + 1) % kRing;
+    }
 }
 
 SCDA_IMPORT(XAudioGetSpeakerConfig)
