@@ -5,6 +5,8 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-03 ~11 PM: STATUS = TESTING (README badges, homepage card). App icon = goggles tile (tools/launcher/app_icon.png), also the launcher header logo.
+
 ## 2026-12-03 ~10:30 PM: button prompts per controller
 - Icons are embedded DDS (DXT5) in Default/dynamicflash.umd (zlib streams). Runtime icon hash (BlockLinearHash) ==
   FNV-1a 64 of the DDS level 0. tools/prompts/icon_table.py -> runtime/src/prompts_table.inc: 63 Xbox icons (3 art

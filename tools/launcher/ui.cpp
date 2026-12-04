@@ -49,6 +49,7 @@ ImU32 Green(float a) { return Rgba(0, 255, 102, a); }
 // ---- window / device ----
 HWND g_hwnd;
 ID3D11Device* g_dev;
+ID3D11ShaderResourceView* g_iconSrv; // the app icon (IDI_APP) for the header logo
 ID3D11DeviceContext* g_ctx;
 IDXGISwapChain1* g_swap;
 ID3D11RenderTargetView* g_rtv;
@@ -845,15 +846,21 @@ void Frame()
     dl->AddRectFilledMultiColor({ 1, 1 }, { W.x * 0.45f, H }, Cyan(0.11f), Rgba(4, 10, 18, 0.95f), Rgba(4, 10, 18, 0.95f), Cyan(0.11f));
     dl->AddRectFilledMultiColor({ W.x * 0.45f, 1 }, { W.x - 1, H }, Rgba(4, 10, 18, 0.95f), Green(0.07f), Green(0.07f), Rgba(4, 10, 18, 0.95f));
     dl->AddLine({ 0, H }, { W.x, H }, Cyan(0.28f), s);
-    // emblem
+    // emblem: the app icon, else the drawn ring
     const ImVec2 em(22 * s + 12 * s, H * 0.5f);
+    if (g_iconSrv)
+        dl->AddImage(ImTextureID(g_iconSrv), { em.x - 17 * s, em.y - 17 * s }, { em.x + 17 * s, em.y + 17 * s });
+    else
     for (int i = 0; i < 24; i++)
         if (i % 3 != 2)
             dl->PathArcTo(em, 10.5f * s, i * 2 * PI / 24, (i + 1) * 2 * PI / 24), dl->PathStroke(kCyan, 0, 1.2f * s);
-    dl->AddCircleFilled({ em.x, em.y - 4.8f * s }, 2.5f * s, kGreen);
-    dl->AddCircleFilled({ em.x - 4.2f * s, em.y + 2.5f * s }, 2.5f * s, kGreen);
-    dl->AddCircleFilled({ em.x + 4.2f * s, em.y + 2.5f * s }, 2.5f * s, kGreen);
-    dl->AddCircleFilled(em, 1.1f * s, kCyan);
+    if (!g_iconSrv)
+    {
+        dl->AddCircleFilled({ em.x, em.y - 4.8f * s }, 2.5f * s, kGreen);
+        dl->AddCircleFilled({ em.x - 4.2f * s, em.y + 2.5f * s }, 2.5f * s, kGreen);
+        dl->AddCircleFilled({ em.x + 4.2f * s, em.y + 2.5f * s }, 2.5f * s, kGreen);
+        dl->AddCircleFilled(em, 1.1f * s, kCyan);
+    }
     Text(dl, g_fDisplaySm, { 58 * s, H * 0.5f - g_fDisplaySm->FontSize + 1 * s }, kCyan, "PALADIN // 4E-SMI", 2.0f);
     {
         const ImVec2 p(58 * s, H * 0.5f + 2 * s);
@@ -1301,6 +1308,45 @@ void CreateRtv()
         bb->Release();
     }
 }
+// The embedded app icon at 128 px as a texture (straight-alpha RGBA). Null when it cannot load.
+ID3D11ShaderResourceView* LoadIconTexture()
+{
+    const int n = 128;
+    HICON icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, n, n, LR_DEFAULTCOLOR);
+    if (!icon)
+        return nullptr;
+    ICONINFO info{};
+    GetIconInfo(icon, &info);
+    std::vector<uint32_t> px(size_t(n) * n);
+    BITMAPINFO bi{};
+    bi.bmiHeader = { sizeof(BITMAPINFOHEADER), n, -n, 1, 32, BI_RGB };
+    HDC dc = GetDC(nullptr);
+    const bool ok = info.hbmColor && GetDIBits(dc, info.hbmColor, 0, n, px.data(), &bi, DIB_RGB_COLORS) == n;
+    ReleaseDC(nullptr, dc);
+    if (info.hbmColor)
+        DeleteObject(info.hbmColor);
+    if (info.hbmMask)
+        DeleteObject(info.hbmMask);
+    DestroyIcon(icon);
+    if (!ok)
+        return nullptr;
+    for (uint32_t& p : px) // BGRA -> RGBA
+        p = (p & 0xFF00FF00u) | ((p >> 16) & 0xFF) | ((p & 0xFF) << 16);
+    D3D11_TEXTURE2D_DESC d{};
+    d.Width = d.Height = n;
+    d.MipLevels = d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_IMMUTABLE;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{ px.data(), UINT(n * 4), 0 };
+    ID3D11Texture2D* tex = nullptr;
+    ID3D11ShaderResourceView* srv = nullptr;
+    if (SUCCEEDED(g_dev->CreateTexture2D(&d, &init, &tex)))
+        g_dev->CreateShaderResourceView(tex, nullptr, &srv), tex->Release();
+    return srv;
+}
+
 bool CreateDevice()
 {
     D3D_FEATURE_LEVEL fl;
@@ -1507,6 +1553,7 @@ int Main(const std::wstring& updateDir, bool updatePlay)
         MessageBoxW(g_hwnd, L"Direct3D 11 is not available on this PC.", L"Blacklist Recomp", MB_ICONERROR);
         return 1;
     }
+    g_iconSrv = LoadIconTexture();
     const char* shot = getenv("BL_LAUNCHER_SHOT");
     if (const char* sz = getenv("BL_LAUNCHER_SIZE"))
     {
@@ -1610,6 +1657,8 @@ int Main(const std::wstring& updateDir, bool updatePlay)
         for (int i = 0; i < 200 && g_busy; i++)
             Sleep(50);
     }
+    if (g_iconSrv)
+        g_iconSrv->Release();
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
