@@ -38,14 +38,19 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   Grim) are in-engine. No glitch seen in those frames. Asked the user for a screenshot.
 - OPEN: "some textures looked bad" in the first map.
 - RESUME HERE (paused 2026-12-04 ~2:30 AM by the user):
-  1. User: black spots on Sam's face during the LOADOUT selection screen (route_ab ~44000-52000). Re-run
-     `SCDA_SETTINGS=scratch/user_settings30.ini save_run.sh 280 newgame route_ab.txt 2200 $(seq -s, 44000 250 52000)`
-     (run 280 was stopped before it finished) and look at Sam in the loadout frames.
+  1. User: black spots on Sam's face during the LOADOUT selection screen (route_ab ~44000-52000). Run 280
+     (`SCDA_SETTINGS=scratch/user_settings30.ini save_run.sh 280 newgame route_ab.txt 2200 $(seq -s, 44000 250 52000)`)
+     left 33 frames up to 52000 in out/shots280 (grid.png): NOT REVIEWED YET. Start there; find the loadout
+     frames, zoom on Sam's face at full Scale 4 resolution.
   2. User: in the SMI cutscene "eyes popping out, faces look strange". Seen in boot270 frame 38000 (Charlie): the
      eyeballs stay fully lit while the face around them is in shadow. Suspect a missing/wrong eye-occlusion
      (translucent multiply) draw or an eye shader without shadowing. Plan: pixel watch on an eye
-     (run 281: SCDA_PIXEL_WATCH=37201,303,265 on the Grim card, user_settings30; stopped). Frames differ between
-     runs by ~20 luma at the same number, so pick a long static shot.
+     (run 281: SCDA_PIXEL_WATCH=37201,303,265 on the Grim card, user_settings30; stopped before frame 37201,
+     no [pixel] output: re-run it). Frames differ between runs by ~20 luma at the same number, so pick a long
+     static shot. Each run to these frames takes ~25-35 min at Scale 4.
+  3. Then: first-map textures ("some looked bad"), water (parked, no reference), in-game category volume sliders
+     (untested), achievement unlock (untested until a mission is finished), rumble in combat (untested).
+  Uncommitted: nothing. All work pushed (origin, forge, github). No release published since 0.1.0.
 
 ## 2026-12-03 ~11 PM: STATUS = TESTING (README badges, homepage card). App icon = goggles tile (tools/launcher/app_icon.png), also the launcher header logo.
 
