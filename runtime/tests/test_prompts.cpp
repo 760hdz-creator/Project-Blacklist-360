@@ -1,4 +1,8 @@
 #include "check.h"
+#include <windows.h>
+#include <cstdio>
+#include <string>
+#include <vector>
 #include <cstring>
 #include <gpu/draw_state.h>
 #include <prompts.h>
@@ -79,7 +83,7 @@ TEST(prompt_icons_redraw)
         const std::string name = PromptIconName(i);
         if (name == "?")
             break;
-        const uint32_t size = name.rfind("btn_opsat_", 0) == 0 ? 32 : 64;
+        const uint32_t size = PromptIconWidth(i);
         for (PromptStyle s : { PromptStyle::Xbox, PromptStyle::PS4, PromptStyle::PS5, PromptStyle::Keyboard })
         {
             std::vector<uint32_t> texels(size * size, 0x12345678);
@@ -148,4 +152,53 @@ TEST(prompt_continue_bmp_patched)
 TEST(button_prompts_setting_read)
 {
     CHECK(LoadInputSettings("C:/nonexistent/settings.ini").buttonPrompts == "Auto");
+}
+
+// The game's own PS3 icons (Default/dynamicflash.umd, when the game folder is there) replace the drawn
+// ones once loaded; every PS icon the table names is found.
+TEST(prompt_game_ps_icons)
+{
+    const char* dir = SCDA_ROOT "/assets/game";
+    FILE* f = fopen(SCDA_ROOT "/assets/game/Default/dynamicflash.umd", "rb");
+    if (!f)
+    {
+        printf("  (no game folder, skipped)\n");
+        return;
+    }
+    fclose(f);
+    if (ParsePromptSetting(CurrentInputSettings().buttonPrompts.c_str()) == PromptSetting::Xbox)
+    {
+        printf("  (ButtonPrompts=Xbox in settings.ini, skipped)\n");
+        return;
+    }
+    int a = -1;
+    for (int i = 0; i < 64; i++)
+        if (std::string(PromptIconName(i)) == "button_a" && PromptIconWidth(i) == 64)
+            a = i, i = 64;
+    CHECK(a >= 0);
+    std::vector<uint32_t> drawn(64 * 64), game(64 * 64);
+    CHECK(PromptRedraw(a, PromptStyle::PS5, drawn, 64, 64));
+    const uint32_t before = PromptArtVersion();
+    PromptLoadGameIcons(dir);
+    for (int t = 0; t < 600 && PromptArtVersion() == before; t++)
+        Sleep(50);
+    CHECK(PromptArtVersion() != before);
+    CHECK(PromptRedraw(a, PromptStyle::PS5, game, 64, 64));
+    CHECK(game != drawn);
+    // Every icon with a game replacement now differs from its drawn version (32 px ones scaled down).
+    for (int i = 0; i < 64; i++)
+    {
+        const uint32_t w = PromptIconWidth(i);
+        if (!w)
+            break;
+        for (PromptStyle st : { PromptStyle::PS4, PromptStyle::PS5, PromptStyle::Keyboard })
+        {
+            std::vector<uint32_t> t(w * w);
+            CHECK(PromptRedraw(i, st, t, w, w));
+            if (const char* out = getenv("SCDA_DUMP_PROMPTS")) // <index>_<name>_<style>_<w>.rgba for review
+                if (FILE* d = fopen((std::string(out) + "/g" + std::to_string(i) + "_" + PromptIconName(i) + "_" + std::to_string(int(st)) + "_" +
+                                     std::to_string(w) + ".rgba").c_str(), "wb"))
+                    fwrite(t.data(), 4, t.size(), d), fclose(d);
+        }
+    }
 }

@@ -2474,7 +2474,7 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
             }
             const PromptStyle promptStyle = cached.icon >= 0 && hash == cached.iconFor ? CurrentPromptStyle() : PromptStyle::Xbox;
             if (promptStyle != PromptStyle::Xbox)
-                hash ^= (uint64_t(promptStyle) + 1) * 0x9E3779B97F4A7C15ull;
+                hash ^= (uint64_t(promptStyle) + 1 + (uint64_t(PromptArtVersion()) << 3)) * 0x9E3779B97F4A7C15ull;
             if (hash && cached.srv && cached.hash == hash && !noCache)
                 srv = cached.srv;
             else if (hash)

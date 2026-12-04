@@ -22,6 +22,7 @@
 #include <host_window.h>
 #include <image_loader.h>
 #include <module.h>
+#include <prompts.h>
 #include <fstream>
 #include <interrupts.h>
 #include <launch.h>
@@ -446,6 +447,7 @@ int main(int argc, char** argv)
     std::string defaultImage = std::string(exeDir) + "\\game\\default.img";
     const char* imagePath = argc > 1 ? argv[1] : defaultImage.c_str();
     g_gameDir = std::string(imagePath).substr(0, std::string(imagePath).find_last_of("\\/"));
+    PromptLoadGameIcons(g_gameDir); // the game's PS3 button icons, in the background
     // Saves: %LOCALAPPDATA%\BlacklistRecomp\content (falls back to <exe dir>\content).
     const char* localAppData = getenv("LOCALAPPDATA");
     g_contentDir = (localAppData ? std::string(localAppData) + "\\BlacklistRecomp" : std::string(exeDir)) + "\\content";

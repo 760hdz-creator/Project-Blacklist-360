@@ -155,6 +155,9 @@ All in the F1 menu. Everything is off or console-like by default.
   peak (default 1000 nits).
 - **Controls:** every action can be rebound to a key or mouse button, and controller buttons can be swapped or
   turned off.
+- **Button prompts for your controller:** Xbox, PlayStation (the game's own PlayStation icons, read from your
+  disc files), or keyboard and mouse (showing the keys you bound). Auto switches to the device you used last;
+  F1 > Controls > Button prompts sets it.
 - **Sharp on scaled displays:** the game renders at the screen's real resolution (for example 4K at 150%).
 
 ## Progress log
@@ -162,6 +165,8 @@ All in the F1 menu. Everything is off or console-like by default.
 <details>
 <summary><b>2026-12-01 to 12-03</b> (click to expand)</summary>
 
+- **Button prompts match the controller.** The game shows Xbox icons; a PlayStation pad now gets the game's
+  own PlayStation icons, and the keyboard gets icons of the keys you bound.
 - **Launcher and installer.** One program installs from the discs, launches the game, edits settings, and
   installs updates. RecompLauncher support.
 - **60 fps fixed in heavy scenes, prologue at 30 fps.** The game splits each frame into many pieces while it

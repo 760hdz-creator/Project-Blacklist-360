@@ -1,5 +1,6 @@
-// In-game button prompts for the device in use (prompts.h). Icons are drawn with GDI+ at 4x and
-// box-filtered down; the art is ours (shapes and text), nothing is taken from the game or Sony.
+// In-game button prompts for the device in use (prompts.h). PlayStation icons are the game's own PS3
+// set, read at run time from the player's Default\dynamicflash.umd (nothing is shipped); Back/Start
+// (SHARE/CREATE, OPTIONS) and the keyboard/mouse icons are drawn with GDI+ at 4x and box-filtered down.
 #include <windows.h>
 #include <objidl.h> // GDI+ needs IStream/PROPID (WIN32_LEAN_AND_MEAN drops them)
 #include <algorithm>
@@ -13,8 +14,13 @@ using std::max;
 using std::min;
 }
 #include <gdiplus.h>
+#include <keybinds.h>
 #include <prompts.h>
+#include <runtime.h>
 #include <settings.h>
+#include <cstdio>
+#include <thread>
+#include <unordered_map>
 
 namespace {
 
@@ -23,6 +29,7 @@ struct Icon
     const char* name;
     uint32_t width, height;
     uint64_t hash;
+    uint64_t psHash; // the game's PS3 icon that replaces it; 0: drawn here
 };
 const Icon kIcons[] = {
 #include "prompts_table.inc"
@@ -71,18 +78,27 @@ PromptStyle PromptTracker::Style(PromptSetting setting, PadKind connected) const
 static std::mutex g_trackerMutex;
 static PromptTracker g_tracker;
 static PadKind g_connected = PadKind::None;
-static std::atomic<int> g_style{ int(PromptStyle::Keyboard) };
+static std::atomic<int> g_style{ -1 }; // -1: no input polled yet
 
 void PromptNoteInput(PadKind pad, bool padActive, bool keyboardActive)
 {
-    static const PromptSetting setting = ParsePromptSetting(LoadInputSettings(SettingsPath()).buttonPrompts.c_str());
+    const PromptSetting setting = ParsePromptSetting(CurrentInputSettings().buttonPrompts.c_str()); // F1 changes apply at once
     std::lock_guard lock(g_trackerMutex);
     g_connected = pad;
     g_tracker.Note(pad, padActive, keyboardActive);
-    g_style = int(g_tracker.Style(setting, g_connected));
+    const int style = int(g_tracker.Style(setting, g_connected));
+    if (g_style.exchange(style) != style)
+        RuntimeLog("[prompts] style %s\n", style == 0 ? "xbox" : style == 1 ? "ps4" : style == 2 ? "ps5" : "keyboard");
 }
 
-PromptStyle CurrentPromptStyle() { return PromptStyle(g_style.load()); }
+PromptStyle CurrentPromptStyle()
+{
+    const int style = g_style.load();
+    if (style >= 0)
+        return PromptStyle(style);
+    // Before the first poll: the setting alone (Auto: keyboard until a device is used).
+    return PromptTracker{}.Style(ParsePromptSetting(CurrentInputSettings().buttonPrompts.c_str()), PadKind::None);
+}
 
 int PromptIconIndex(uint64_t blockHash, uint32_t width, uint32_t height)
 {
@@ -93,6 +109,342 @@ int PromptIconIndex(uint64_t blockHash, uint32_t width, uint32_t height)
 }
 
 const char* PromptIconName(int index) { return index >= 0 && index < int(std::size(kIcons)) ? kIcons[index].name : "?"; }
+uint32_t PromptIconWidth(int index) { return index >= 0 && index < int(std::size(kIcons)) ? kIcons[index].width : 0; }
+
+// ---- the game's PlayStation icons -----------------------------------------------------------
+
+namespace {
+
+// zlib stream (RFC 1950/1951) inflate. False on a broken stream; `used` = bytes of `in` consumed.
+class Inflater
+{
+public:
+    bool Run(const uint8_t* in, size_t n, std::vector<uint8_t>& out, size_t& used)
+    {
+        m_in = in, m_n = n, m_pos = 2, m_bit = 0, m_bits = 0, m_fail = false;
+        if (n < 2 || (in[0] & 0x0F) != 8 || ((in[0] << 8) | in[1]) % 31 != 0 || (in[1] & 0x20))
+            return false;
+        out.clear();
+        bool last = false;
+        while (!last)
+        {
+            last = Bits(1);
+            const uint32_t type = Bits(2);
+            if (m_fail)
+                return false;
+            if (type == 0)
+            {
+                m_bits = 0, m_bit = 0; // to a byte boundary
+                if (m_pos + 4 > m_n)
+                    return false;
+                const uint32_t len = m_in[m_pos] | (m_in[m_pos + 1] << 8), nlen = m_in[m_pos + 2] | (m_in[m_pos + 3] << 8);
+                m_pos += 4;
+                if ((len ^ 0xFFFF) != nlen || m_pos + len > m_n)
+                    return false;
+                out.insert(out.end(), m_in + m_pos, m_in + m_pos + len);
+                m_pos += len;
+            }
+            else if (type == 1 || type == 2)
+            {
+                if (!(type == 1 ? FixedTables() : DynamicTables()) || !Block(out))
+                    return false;
+            }
+            else
+                return false;
+            if (out.size() > (64u << 20))
+                return false;
+        }
+        used = m_pos + 4; // adler32
+        return used <= m_n;
+    }
+
+private:
+    struct Huff
+    {
+        uint16_t count[16], symbol[320];
+    };
+    const uint8_t* m_in = nullptr;
+    size_t m_n = 0, m_pos = 0;
+    uint32_t m_bit = 0, m_bits = 0;
+    bool m_fail = false;
+    Huff m_lit{}, m_dist{};
+
+    uint32_t Bits(uint32_t need)
+    {
+        while (m_bits < need)
+        {
+            if (m_pos >= m_n)
+                return m_fail = true, 0;
+            m_bit |= uint32_t(m_in[m_pos++]) << m_bits;
+            m_bits += 8;
+        }
+        const uint32_t v = m_bit & ((1u << need) - 1);
+        m_bit >>= need, m_bits -= need;
+        return v;
+    }
+    static bool Build(Huff& h, const uint8_t* lengths, uint32_t n)
+    {
+        uint16_t offs[16];
+        memset(h.count, 0, sizeof h.count);
+        for (uint32_t i = 0; i < n; i++)
+            h.count[lengths[i]]++;
+        h.count[0] = 0;
+        int left = 1;
+        for (int len = 1; len < 16; len++)
+            if ((left = left * 2 - h.count[len]) < 0)
+                return false;
+        offs[1] = 0;
+        for (int len = 1; len < 15; len++)
+            offs[len + 1] = offs[len] + h.count[len];
+        for (uint32_t i = 0; i < n; i++)
+            if (lengths[i])
+                h.symbol[offs[lengths[i]]++] = uint16_t(i);
+        return true;
+    }
+    int Decode(const Huff& h)
+    {
+        int code = 0, first = 0, index = 0;
+        for (int len = 1; len < 16; len++)
+        {
+            code |= int(Bits(1));
+            if (m_fail)
+                return -1;
+            const int count = h.count[len];
+            if (code - count < first)
+                return h.symbol[index + (code - first)];
+            index += count, first += count, first <<= 1, code <<= 1;
+        }
+        return -1;
+    }
+    bool FixedTables()
+    {
+        uint8_t l[320];
+        for (int i = 0; i < 288; i++)
+            l[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
+        Build(m_lit, l, 288);
+        for (int i = 0; i < 30; i++)
+            l[i] = 5;
+        Build(m_dist, l, 30);
+        return true;
+    }
+    bool DynamicTables()
+    {
+        static const uint8_t order[19] = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
+        const uint32_t nlen = Bits(5) + 257, ndist = Bits(5) + 1, ncode = Bits(4) + 4;
+        if (m_fail || nlen > 286 || ndist > 30)
+            return false;
+        uint8_t l[320] = {};
+        for (uint32_t i = 0; i < ncode; i++)
+            l[order[i]] = uint8_t(Bits(3));
+        Huff code{};
+        if (m_fail || !Build(code, l, 19))
+            return false;
+        memset(l, 0, sizeof l);
+        for (uint32_t i = 0; i < nlen + ndist;)
+        {
+            int sym = Decode(code);
+            if (sym < 0)
+                return false;
+            if (sym < 16)
+            {
+                l[i++] = uint8_t(sym);
+                continue;
+            }
+            uint8_t v = 0;
+            uint32_t rep;
+            if (sym == 16)
+            {
+                if (i == 0)
+                    return false;
+                v = l[i - 1], rep = 3 + Bits(2);
+            }
+            else
+                rep = sym == 17 ? 3 + Bits(3) : 11 + Bits(7);
+            if (m_fail || i + rep > nlen + ndist)
+                return false;
+            while (rep--)
+                l[i++] = v;
+        }
+        return !m_fail && Build(m_lit, l, nlen) && Build(m_dist, l + nlen, ndist);
+    }
+    bool Block(std::vector<uint8_t>& out)
+    {
+        static const uint16_t lbase[29] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 };
+        static const uint8_t lext[29] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 };
+        static const uint16_t dbase[30] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
+        static const uint8_t dext[30] = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 };
+        for (;;)
+        {
+            int sym = Decode(m_lit);
+            if (sym < 0)
+                return false;
+            if (sym < 256)
+                out.push_back(uint8_t(sym));
+            else if (sym == 256)
+                return true;
+            else
+            {
+                sym -= 257;
+                if (sym >= 29)
+                    return false;
+                const uint32_t len = lbase[sym] + Bits(lext[sym]);
+                const int ds = Decode(m_dist);
+                if (ds < 0 || ds >= 30)
+                    return false;
+                const uint32_t dist = dbase[ds] + Bits(dext[ds]);
+                if (m_fail || dist > out.size())
+                    return false;
+                const size_t from = out.size() - dist;
+                for (uint32_t i = 0; i < len; i++)
+                    out.push_back(out[from + i]);
+            }
+        }
+    }
+};
+
+uint64_t Fnv64(const uint8_t* p, size_t n)
+{
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ p[i]) * 0x100000001B3ull;
+    return h;
+}
+
+// DXT5 (BC3, little-endian DDS order) to RGBA8 (R low byte).
+std::vector<uint32_t> DecodeDxt5(const uint8_t* src, uint32_t w, uint32_t h)
+{
+    std::vector<uint32_t> out(size_t(w) * h);
+    for (uint32_t by = 0; by < h / 4; by++)
+        for (uint32_t bx = 0; bx < w / 4; bx++, src += 16)
+        {
+            uint32_t a[8] = { src[0], src[1] };
+            if (a[0] > a[1])
+                for (int i = 1; i < 7; i++)
+                    a[i + 1] = ((7 - i) * a[0] + i * a[1]) / 7;
+            else
+            {
+                for (int i = 1; i < 5; i++)
+                    a[i + 1] = ((5 - i) * a[0] + i * a[1]) / 5;
+                a[6] = 0, a[7] = 255;
+            }
+            uint64_t ai = 0;
+            for (int i = 0; i < 6; i++)
+                ai |= uint64_t(src[2 + i]) << (8 * i);
+            const uint16_t c0 = uint16_t(src[8] | (src[9] << 8)), c1 = uint16_t(src[10] | (src[11] << 8));
+            uint32_t c[4][3];
+            auto rgb = [](uint16_t v, uint32_t* o) { o[0] = ((v >> 11) & 31) * 255 / 31, o[1] = ((v >> 5) & 63) * 255 / 63, o[2] = (v & 31) * 255 / 31; };
+            rgb(c0, c[0]), rgb(c1, c[1]);
+            for (int k = 0; k < 3; k++)
+                c[2][k] = (2 * c[0][k] + c[1][k]) / 3, c[3][k] = (c[0][k] + 2 * c[1][k]) / 3;
+            const uint32_t ci = src[12] | (src[13] << 8) | (src[14] << 16) | (uint32_t(src[15]) << 24);
+            for (int i = 0; i < 16; i++)
+            {
+                const uint32_t* col = c[(ci >> (2 * i)) & 3];
+                const uint32_t alpha = a[(ai >> (3 * i)) & 7];
+                out[size_t(by * 4 + i / 4) * w + bx * 4 + i % 4] = col[0] | (col[1] << 8) | (col[2] << 16) | (alpha << 24);
+            }
+        }
+    return out;
+}
+
+std::mutex g_psMutex;
+std::unordered_map<uint64_t, std::vector<uint32_t>> g_psIcons; // PS3 icon hash -> 64x64 RGBA8
+std::atomic<bool> g_psReady{ false };
+
+void LoadPsIcons(std::string path)
+{
+    std::unordered_map<uint64_t, bool> wanted;
+    for (const Icon& i : kIcons)
+        if (i.psHash)
+            wanted[i.psHash] = true;
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f)
+        return;
+    std::vector<uint8_t> file;
+    fseek(f, 0, SEEK_END);
+    file.resize(size_t(ftell(f)));
+    fseek(f, 0, SEEK_SET);
+    const bool read = fread(file.data(), 1, file.size(), f) == file.size();
+    fclose(f);
+    if (!read)
+        return;
+    // A sequence of zlib streams (found by their header, as tools/prompts/icon_table.py does); the
+    // icons are embedded DDS files in the inflated data, possibly across two streams (kept tail).
+    std::unordered_map<uint64_t, std::vector<uint32_t>> found;
+    std::vector<uint8_t> chunk, data;
+    Inflater inflater;
+    for (size_t pos = 0; pos + 2 < file.size() && found.size() < wanted.size();)
+    {
+        const uint8_t* hit = static_cast<const uint8_t*>(memchr(file.data() + pos, 0x78, file.size() - pos - 1));
+        if (!hit)
+            break;
+        const size_t at = size_t(hit - file.data());
+        size_t used = 0;
+        if (hit[1] != 0xDA || !inflater.Run(hit, file.size() - at, chunk, used))
+        {
+            pos = at + 1;
+            continue;
+        }
+        pos = at + used;
+        const size_t keep = std::min<size_t>(data.size(), 8192);
+        data.erase(data.begin(), data.end() - keep);
+        data.insert(data.end(), chunk.begin(), chunk.end());
+        constexpr size_t kIcon = 128 + 64 * 64;
+        for (size_t i = 0; i + kIcon <= data.size(); i++)
+        {
+            if (data[i] != 'D' || memcmp(&data[i], "DDS |", 5) != 0)
+                continue;
+            uint32_t hgt, wid;
+            memcpy(&hgt, &data[i + 12], 4), memcpy(&wid, &data[i + 16], 4);
+            if (wid != 64 || hgt != 64 || memcmp(&data[i + 84], "DXT5", 4) != 0)
+                continue;
+            const uint64_t h = Fnv64(&data[i + 128], 64 * 64);
+            if (wanted.count(h) && !found.count(h))
+                found[h] = DecodeDxt5(&data[i + 128], 64, 64);
+        }
+    }
+    {
+        std::lock_guard l(g_psMutex);
+        g_psIcons = std::move(found);
+    }
+    g_psReady = !g_psIcons.empty();
+}
+
+// The game's icon for `psHash` at width x width (64 as is, smaller box-filtered); false if not loaded.
+bool GamePsIcon(uint64_t psHash, std::vector<uint32_t>& texels, uint32_t width)
+{
+    if (!psHash || !g_psReady || 64 % width)
+        return false;
+    std::lock_guard l(g_psMutex);
+    const auto it = g_psIcons.find(psHash);
+    if (it == g_psIcons.end())
+        return false;
+    const uint32_t k = 64 / width;
+    for (uint32_t y = 0; y < width; y++)
+        for (uint32_t x = 0; x < width; x++)
+        {
+            uint32_t r = 0, g = 0, b = 0, a = 0;
+            for (uint32_t sy = 0; sy < k; sy++)
+                for (uint32_t sx = 0; sx < k; sx++)
+                {
+                    const uint32_t p = it->second[(y * k + sy) * 64 + x * k + sx], pa = p >> 24;
+                    a += pa, r += (p & 0xFF) * pa, g += ((p >> 8) & 0xFF) * pa, b += ((p >> 16) & 0xFF) * pa;
+                }
+            texels[size_t(y) * width + x] = a ? (r / a) | ((g / a) << 8) | ((b / a) << 16) | ((a / (k * k)) << 24) : 0;
+        }
+    return true;
+}
+
+} // namespace
+
+void PromptLoadGameIcons(const std::string& gameDir)
+{
+    if (ParsePromptSetting(CurrentInputSettings().buttonPrompts.c_str()) == PromptSetting::Xbox)
+        return;
+    std::thread(LoadPsIcons, gameDir + "\\Default\\dynamicflash.umd").detach();
+}
+
+uint32_t PromptArtVersion() { return InputSettingsGeneration() * 2 + (g_psReady ? 1 : 0); }
 
 // ---- drawing ---------------------------------------------------------------------------------
 
@@ -393,58 +745,81 @@ void DrawPs(Canvas& c, const Shape& s, bool ps4)
     }
 }
 
+// The first key bound to a control: a key cap with its label, or the mouse with that button lit.
+void KeyIcon(Canvas& c, int code, REAL x = 2, REAL y = 16, REAL w = 60, REAL h = 32)
+{
+    if (code == VK_LBUTTON || code == VK_RBUTTON || code == VK_MBUTTON || code == kWheelUp || code == kWheelDown)
+    {
+        Mouse(c, code == VK_LBUTTON ? 1 : code == VK_RBUTTON ? 2 : 4, code == kWheelUp ? Up : code == kWheelDown ? Down : 0);
+        return;
+    }
+    if (code == VK_UP || code == VK_DOWN || code == VK_LEFT || code == VK_RIGHT)
+    {
+        const REAL s = std::min(w, h + 12);
+        ArrowCap(c, x + (w - s) / 2, y + (h - s) / 2, s, s, code == VK_UP ? Up : code == VK_DOWN ? Down : code == VK_LEFT ? Left : Right);
+        return;
+    }
+    const std::string label = code ? (code == VK_XBUTTON1 ? "M4" : code == VK_XBUTTON2 ? "M5" : KeyLabel(code)) : "-";
+    const std::wstring wide(label.begin(), label.end());
+    if (wide.size() <= 2 && w > 44)
+        Cap(c, 10, 10, 44, 44, wide.c_str()); // a square letter key
+    else
+        Cap(c, x, y, w, h, wide.c_str());
+}
+
 void DrawKeyboard(Canvas& c, const Shape& s)
 {
-    auto letters = [&](int dirs, const wchar_t* u, const wchar_t* d, const wchar_t* l, const wchar_t* r, const wchar_t* all)
+    const KeyBindings keys = CurrentKeyBindings();
+    auto first = [&](Control ctl) { return keys[ctl].empty() ? 0 : keys[ctl][0]; };
+    auto pair = [&](int a, int b) { Pair([&](REAL x, REAL w) { KeyIcon(c, x < 10 ? a : b, x, 17, w - 2, 30); }); };
+    auto dirs = [&](int d, Control u, Control dn, Control l, Control r, bool mouseFallback)
     {
-        const int n = !!(dirs & Up) + !!(dirs & Down) + !!(dirs & Left) + !!(dirs & Right);
-        if (n == 0)
-            Cap(c, 2, 16, 60, 32, all);
-        else if (n == 1)
-            Cap(c, 10, 10, 44, 44, dirs == Up ? u : dirs == Down ? d : dirs == Left ? l : r);
+        const int n = !!(d & Up) + !!(d & Down) + !!(d & Left) + !!(d & Right);
+        if (n == 1)
+            KeyIcon(c, first(d == Up ? u : d == Down ? dn : d == Left ? l : r));
+        else if (n == 2)
+            pair(first(d & Up ? u : l), first(d & Down ? dn : r));
+        else if (mouseFallback)
+            Mouse(c, 0, d ? d : Up | Down | Left | Right);
         else
         {
-            const wchar_t* a = dirs & Up ? u : l;
-            const wchar_t* b = dirs & Down ? d : r;
-            Pair([&](REAL x, REAL w) { Cap(c, x, 17, w - 2, 30, x < 10 ? a : b); });
+            // All four: their labels in one cap when they are single letters ("WASD"), else up/down.
+            std::wstring all;
+            for (Control ctl : { u, l, dn, r })
+            {
+                const std::string k = first(ctl) ? KeyLabel(first(ctl)) : "";
+                if (k.size() != 1)
+                    return pair(first(u), first(dn));
+                all += wchar_t(k[0]);
+            }
+            Cap(c, 2, 16, 60, 32, all.c_str());
         }
     };
     switch (s.kind)
     {
     case Shape::Face:
-        if (s.which == 'a') Cap(c, 1, 17, 62, 30, L"SPACE");
-        else if (s.which == 'b') Cap(c, 4, 17, 56, 30, L"CTRL");
-        else Cap(c, 10, 10, 44, 44, s.which == 'x' ? L"E" : L"Q");
+        KeyIcon(c, first(s.which == 'a' ? Control::A : s.which == 'b' ? Control::B : s.which == 'x' ? Control::X : Control::Y));
         break;
-    case Shape::Back: Cap(c, 6, 17, 52, 30, L"TAB"); break;
-    case Shape::Start: Cap(c, 6, 17, 52, 30, L"ESC"); break;
-    case Shape::Bumper: Cap(c, 10, 10, 44, 44, s.which == 'l' ? L"1" : L"3"); break;
-    case Shape::Bumpers: Pair([&](REAL x, REAL w) { Cap(c, x, 17, w - 2, 30, x < 10 ? L"1" : L"3"); }); break;
-    case Shape::Trigger: Mouse(c, s.which == 'l' ? 2 : 1, 0); break;
-    case Shape::Triggers: Mouse(c, 3, 0); break;
+    case Shape::Back: KeyIcon(c, first(Control::Back)); break;
+    case Shape::Start: KeyIcon(c, first(Control::Start)); break;
+    case Shape::Bumper: KeyIcon(c, first(s.which == 'l' ? Control::LB : Control::RB)); break;
+    case Shape::Bumpers: pair(first(Control::LB), first(Control::RB)); break;
+    case Shape::Trigger: KeyIcon(c, first(s.which == 'l' ? Control::LT : Control::RT)); break;
+    case Shape::Triggers: pair(first(Control::LT), first(Control::RT)); break;
     case Shape::Stick:
-        if (s.which == 'l')
-        {
-            if (s.press)
-                Cap(c, 10, 10, 44, 44, L"F");
-            else
-                letters(s.dirs, L"W", L"S", L"A", L"D", L"WASD");
-        }
-        else
-            Mouse(c, s.press ? 4 : 0, s.press ? 0 : (s.dirs ? s.dirs : Up | Down | Left | Right));
+        if (s.press)
+            KeyIcon(c, first(s.which == 'l' ? Control::LS : Control::RS));
+        else if (s.which == 'l')
+            dirs(s.dirs, Control::MoveUp, Control::MoveDown, Control::MoveLeft, Control::MoveRight, false);
+        else // looking: the mouse, unless keys are bound for one direction asked
+            dirs(s.dirs, Control::LookUp, Control::LookDown, Control::LookLeft, Control::LookRight, true);
         break;
     case Shape::Dpad:
-    {
-        const int n = !!(s.dirs & Up) + !!(s.dirs & Down) + !!(s.dirs & Left) + !!(s.dirs & Right);
-        if (n <= 1)
-            ArrowCap(c, 10, 10, 44, 44, s.dirs);
+        if (s.dirs == 0)
+            ArrowCap(c, 10, 10, 44, 44, 0);
         else
-        {
-            const int a = s.dirs & Up ? Up : Left, b = s.dirs & Down ? Down : Right;
-            Pair([&](REAL x, REAL w) { ArrowCap(c, x, 17, w - 2, 30, x < 10 ? a : b); });
-        }
+            dirs(s.dirs, Control::DpadUp, Control::DpadDown, Control::DpadLeft, Control::DpadRight, false);
         break;
-    }
     case Shape::Opsat:
     {
         const REAL u = c.U();
@@ -452,7 +827,9 @@ void DrawKeyboard(Canvas& c, const Shape& s)
         c.G().FillEllipse(&fill, 3 * u, 3 * u, 58 * u, 58 * u);
         Pen ring(Rgb(0x6CD39A), 4 * u);
         c.G().DrawEllipse(&ring, 4 * u, 4 * u, 56 * u, 56 * u);
-        c.Text(s.which == 'a' ? L"SPACE" : L"CTRL", 32 * u, 32 * u, 46 * u, 24 * u, Rgb(0x8DE0B0));
+        const std::string k = KeyLabel(first(s.which == 'a' ? Control::A : Control::B));
+        const std::wstring wide(k.begin(), k.end());
+        c.Text(wide.c_str(), 32 * u, 32 * u, 46 * u, 24 * u, Rgb(0x8DE0B0));
         break;
     }
     }
@@ -476,6 +853,8 @@ bool PromptRedraw(int index, PromptStyle style, std::vector<uint32_t>& texels, u
     if (style == PromptStyle::Xbox || index < 0 || index >= int(std::size(kIcons)) || width != height || width == 0 ||
         texels.size() != size_t(width) * height)
         return false;
+    if (style != PromptStyle::Keyboard && GamePsIcon(kIcons[index].psHash, texels, width))
+        return true;
     StartGdiplus();
     const Shape shape = ParseShape(kIcons[index].name);
     const int size = int(width) * kSuper;

@@ -1,9 +1,11 @@
 // In-game button prompts for the device in use. The title draws its prompts from 64x64 / 32x32
-// DXT5 icon textures (menu.lin \Textures\Common\button_*.dds, btn_opsat_*.dds); the renderer knows
-// them by BlockLinearHash (table: src/prompts_table.inc, tools/prompts/icon_hashes.py) and swaps
-// in PlayStation or keyboard/mouse icons drawn here. Xbox keeps the game's own.
+// DXT5 icon textures (embedded DDS files in Default\dynamicflash.umd); the renderer knows them by
+// BlockLinearHash (table: src/prompts_table.inc, made by tools/prompts/icon_table.py) and swaps in
+// the game's own PS3 icons (same package) for PlayStation pads, or keyboard/mouse icons drawn for
+// the bound keys. Xbox keeps the game's own.
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 #include <pad.h>
 
@@ -31,6 +33,13 @@ PromptStyle CurrentPromptStyle();
 // Icon index for a texture's BlockLinearHash and size, -1 when it is not a prompt icon.
 int PromptIconIndex(uint64_t blockHash, uint32_t width, uint32_t height);
 const char* PromptIconName(int index);
+uint32_t PromptIconWidth(int index); // 0 for an unknown index
+// Reads the game's PlayStation icons from <gameDir>\Default\dynamicflash.umd on a background thread
+// (skipped when ButtonPrompts=Xbox). Until they are in, PlayStation icons are drawn instead.
+void PromptLoadGameIcons(const std::string& gameDir);
+// Changes when redrawn icons would change (game icons loaded, key bindings edited): the renderer folds
+// it into the icon textures' cache key.
+uint32_t PromptArtVersion();
 // Redraws icon `index` for `style` over width*height RGBA8 texels (R in the low byte, straight
 // alpha). False (texels untouched) for Xbox.
 bool PromptRedraw(int index, PromptStyle style, std::vector<uint32_t>& texels, uint32_t width, uint32_t height);

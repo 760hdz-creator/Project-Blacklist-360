@@ -5,6 +5,17 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-03 ~10:30 PM: button prompts per controller
+- Icons are embedded DDS (DXT5) in Default/dynamicflash.umd (zlib streams). Runtime icon hash (BlockLinearHash) ==
+  FNV-1a 64 of the DDS level 0. tools/prompts/icon_table.py -> runtime/src/prompts_table.inc: 63 Xbox icons (3 art
+  sets, 32/64 px) -> the game's own PS3 icon hash (0 for Back/Start: drawn SHARE/CREATE, OPTIONS).
+- prompts.cpp: own zlib inflate + DXT5 decoder load the PS3 icons on a thread at boot (<1 s); keyboard icons drawn
+  from CurrentKeyBindings (first key; mouse keys as the mouse). PromptArtVersion folded into the texture hash.
+  Style follows the setting before the first input poll; setting changes apply live. Log: [prompts] style ...
+- Verified: menu (difficulty screen) A/X -> cross/square (PlayStation), E/F (Keyboard); boot261*. HUD prompts not
+  seen on screen in a test yet (same textures). Test runs: SCDA_SETTINGS=<ini> (settings use the real
+  LocalAppData known folder, not the LOCALAPPDATA env var).
+
 ## 2026-12-03 ~7:30 PM: launcher/installer + updates ready (no release yet)
 - `tools/launcher/`: BlacklistRecomp-Setup.exe = installer + launcher (Win32 + D3D11 + Dear ImGui, the "PALADIN // 4E-SMI"
   design, resizable borderless, X closes). core.cpp is the C++ disc_merge: XDVDFS both discs (auto swap), TU3 STFS,
