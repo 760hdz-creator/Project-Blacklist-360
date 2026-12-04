@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.jpg" alt="Project Blacklist 360" width="100%">
+<img src="docs/icon.png" alt="Project Blacklist 360" width="256">
 
 # Project Blacklist 360
 
