@@ -69,9 +69,12 @@ What works:
   a hard 512 MB limit (the Xbox 360's total).
 - **Audio** plays in videos, cutscenes and gameplay (the video sound and the game sound are mixed together).
 
+- **DLC, Uplay rewards and Alpha gear** are unlocked from the start (their online services are gone).
+
 Not done yet:
 
 - Missions are tested only near their start. Nothing has been played to the end.
+- The mouse can't be used in menus yet (keyboard and controller work). Mouse look in game works.
 
 ## Screenshots
 
@@ -235,6 +238,19 @@ default. QUIT GAME in the pause menu closes the game.
 <details>
 <summary><b>2026-12-05</b> (click to expand)</summary>
 
+- **DLC, Uplay rewards and Alpha gear unlocked.** Xbox Live, Uplay and the Spider-Bot phone app are gone, so
+  their items could no longer be unlocked. The 30 Xbox Live pre-order and DLC packs (early-access weapons, suit
+  glows, Upper Echelon, 4E Eclipse, Revenant and Elite suits, boots, gloves, the Dead Coast and Billionaire's
+  Yacht maps, multiplayer skins and weapons), the four Uplay rewards (Raven suit, Alpha armor torso, Ghost Blue
+  glow, dashboard theme) and the Alpha goggles, boots and gloves are now unlocked from the start.
+  SCDA_LOCK_DLC=1, SCDA_LOCK_UPLAY_REWARDS=1 and SCDA_LOCK_MOBILE_REWARDS=1 keep them locked.
+- **Mouse look fixed.** The game reads the controller 2-4 times per frame, and only the first read got the
+  mouse movement, so the camera hardly turned. Every read in a frame now gets the same movement. The mouse
+  sensitivity now counts per frame, so the same setting turns faster than before.
+- **Launcher.** SKIP LAUNCHER is now a button in the top bar. A new README button shows the setup steps inside
+  the launcher, with links to this page.
+- **Frame rate and display.** Frame rate caps of 120, 144, 240 and Unlimited (experimental), a choice of
+  graphics card and monitor (F1 > Display and the launcher). In a window, Ctrl+Alt frees the mouse.
 - **Pause menu.** New RECOMP SETTINGS item (missions: after SETTINGS; Paladin: in place of GO TO UPLAY) opens
   the settings as a full-screen page styled like the game's pause screens. New QUIT GAME item below QUIT TO
   TITLE SCREEN closes the game. The items are added where the game builds its pause list, so they look and
