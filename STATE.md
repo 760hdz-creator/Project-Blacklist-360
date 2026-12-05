@@ -5,6 +5,16 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## NEXT (user requests, 2026-12-05 ~4 PM)
+1. HALO / GHOSTING AROUND CHARACTERS (user screenshot: close-up of Sam, bright soft fringe around the head and ear
+   against the dark background, plus faint dots on the face). Suspects: a depth-based post pass (DOF / SSAO /
+   bloom) reading depth at a different scale or stale depth (Scale > 1 targets vs scale-1 small targets;
+   depth writeback off since a7b16a2 - try SCDA_DEPTH_WRITEBACK=131072), or a half-res blur upsample. Start:
+   capture a close-up (route_ab cutscene ~47000 / loadout 49500, cap321) and replay with SCDA_DEPTH_WRITEBACK
+   and Scale 1 vs 4; SCDA_PIXEL_WATCH on a halo pixel to find the pass.
+2. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
+3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
+
 ## 2026-12-05 ~3:30 PM: PC KEY LAYOUT, SETTINGS PAGE NAV (user confirmed DLC + Uplay gear work in game)
 - keybinds.cpp defaults = PC version table (user screenshot): Space/Shift/Enter A, Q B, E X, LCtrl Y, MMB LB,
   LAlt RB, RMB LT, LMB RT, C L3, R R3, Z Back, F/X d-up, U/2/wheel-down d-down, 3/wheel-up d-left, 1 d-right,
