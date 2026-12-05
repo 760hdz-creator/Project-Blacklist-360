@@ -72,7 +72,7 @@ PromptStyle PromptTracker::Style(PromptSetting setting, PadKind connected) const
     }
     if (last >= 0)
         return PromptStyle(last);
-    return connected != PadKind::None ? PadStyle(connected) : PromptStyle::Keyboard;
+    return PadStyle(connected); // before any input: the pad's icons (Xbox with none), never keys
 }
 
 static std::mutex g_trackerMutex;
@@ -96,7 +96,7 @@ PromptStyle CurrentPromptStyle()
     const int style = g_style.load();
     if (style >= 0)
         return PromptStyle(style);
-    // Before the first poll: the setting alone (Auto: keyboard until a device is used).
+    // Before the first poll: the setting alone (Auto: Xbox until a device is used).
     return PromptTracker{}.Style(ParsePromptSetting(CurrentInputSettings().buttonPrompts.c_str()), PadKind::None);
 }
 

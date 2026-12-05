@@ -203,8 +203,8 @@ default. QUIT GAME in the pause menu closes the game.
   weapons. Every action can be rebound to a key or mouse button, and controller buttons can be swapped or
   turned off.
 - **Button prompts for your controller:** Xbox, PlayStation (the game's own PlayStation icons, read from your
-  disc files), or keyboard and mouse (showing the keys you bound). Auto switches to the device you used last;
-  F1 > Controls > Button prompts sets it.
+  disc files), or keyboard and mouse (showing the keys you bound). Auto (the default) switches to the device you
+  used last and starts with controller icons; F1 > Controls > Button prompts sets it.
 - **Achievements:** the game's 47 achievements unlock as you play, with a pop-up and an Achievements tab
   (kept on this PC only).
 - **Uplay rewards unlocked:** Uplay no longer works on Xbox 360, so its four rewards (suits, gear and the

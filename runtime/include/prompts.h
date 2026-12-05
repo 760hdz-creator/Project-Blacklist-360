@@ -16,7 +16,7 @@ enum class PromptSetting { Auto, Xbox, PlayStation, Keyboard };
 PromptSetting ParsePromptSetting(const char* value); // unknown -> Auto
 
 // Auto: a keyboard/mouse input picks Keyboard, a pad input the pad's style; before any input, a
-// connected pad, else Keyboard. A fixed setting wins; PlayStation means PS4 only for a DualShock 4
+// connected pad's style, else Xbox (the game's own; key icons only once the keyboard is used). A fixed setting wins; PlayStation means PS4 only for a DualShock 4
 // (last PS pad seen), else PS5.
 struct PromptTracker
 {

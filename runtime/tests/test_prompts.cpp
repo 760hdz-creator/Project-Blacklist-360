@@ -50,11 +50,11 @@ TEST(prompt_setting_parsed)
     CHECK(ParsePromptSetting(nullptr) == PromptSetting::Auto);
 }
 
-// Auto follows the last device used; before any input, the connected pad, else the keyboard.
+// Auto follows the last device used; before any input, the connected pad, else Xbox (never keys).
 TEST(prompt_style_follows_last_device)
 {
     PromptTracker t;
-    CHECK(t.Style(PromptSetting::Auto, PadKind::None) == PromptStyle::Keyboard);
+    CHECK(t.Style(PromptSetting::Auto, PadKind::None) == PromptStyle::Xbox);
     CHECK(t.Style(PromptSetting::Auto, PadKind::PS5) == PromptStyle::PS5);
     t.Note(PadKind::PS5, false, false); // idle pad: no choice yet
     CHECK(t.last == -1);
