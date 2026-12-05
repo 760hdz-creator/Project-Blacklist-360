@@ -5,6 +5,15 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-05 ~4 AM: FRAME CAP, GPU / MONITOR SETTINGS, WINDOW (user requests)
+- e9ef4f4 FrameRate=120|144|240|0 (unlimited), experimental (vblank 2x cap, 1000 Hz unlimited). m1 Scale 1 unlimited
+  54.8 fps = same as 60: the per-frame GPU wait is the limit, not the cap.
+- fa6d32a [Display] GPU / Monitor (display_devices.h, F1 + launcher), renderer logs "[d3d11] GPU: <name>", window logs
+  "[window] monitor ...". Windowed centred on the monitor's work area (test runner's STARTF_USEPOSITION still wins).
+  Window not movable = mouse-look ClipCursor: Ctrl+Alt frees, click retakes, WA_CLICKACTIVE / WM_ENTERSIZEMOVE no grab.
+  NOT tested live: centring and Ctrl+Alt (would open a window on the user's primary screen). F1 menu 56x40 em.
+  Not released yet (VERSION 0.1.0; dist/ rebuilt locally by tools/launcher/build.bat).
+
 ## 2026-12-05 ~2:30 AM: PERFORMANCE / SMOOTHNESS PASS (user: "polish, smoother, more optimized")
 - Bench: scratch/perf_run.sh NAME SAVE ROUTE DELAY SECS (fresh LOCALAPPDATA + Tracy capture + report), m1_start
   route_m1.txt 150 60 = Benghazi market. User settings copy: scratch/perf_settings60.ini (Scale 4, 60 fps, NIS);
