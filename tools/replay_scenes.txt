@@ -1,0 +1,5 @@
+# Scenes for tools/replay_check.py: name, capture folder, settings .ini (- = default), frame to dump (paths from the repo root).
+# Captures and settings live in scratch/ (git-ignored, ~1 GB per 30-frame capture); make one with
+#   SCDA_CAPTURE="$PWD/scratch/capN,<frame>,30" SCDA_SETTINGS=... sh tools/save_run.sh N SAVE ROUTE TIMEOUT
+m1_market  scratch/cap318  -                              3000   # mission 1 Benghazi market, gameplay, Sam from behind
+loadout    scratch/cap319  scratch/user_settings30_s1.ini  49500  # Customize Gear: Sam's face (shadow acne fix)
