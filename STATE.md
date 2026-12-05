@@ -5,6 +5,18 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-04 ~10:25 PM: DXN NORMAL MAPS FIXED (SMI eyes / faces, and every lit surface)
+- Cause: Xenos format 49 (k_DXN, 2-channel BC5 normal maps) was unsupported -> texture skipped -> tangent
+  normal (1,1,0) or garbage -> one eye lit in shadow (cap325 draw 329 ps fad62917694be042, s1 0789C000),
+  faceted faces, flat dull surfaces everywhere (73 DXN maps in one SMI frame).
+- Found with the new tools: cap325 (route_ab 48750, 3 frames) + SCDA_PIXEL_WATCH (now all 4 MRT slots,
+  "slot N") -> G-buffer draw 329 -> tools/shader_probe.py: s1 fetch = 1,1 at both eyes.
+- Fix (draw_state.cpp DecodeBlock): DXN = two BC4 blocks, Y FIRST then X (ATI 3Dc); every DXN fetch uses
+  swizzle WZYX (0x053), so channels are (X, Y, Y, X). Order measured: height-field curl test over the 73
+  maps, |corr| 0.61 (second block = X) vs 0.22.
+- replay_check: all 5 scenes changed 5-40% (all improvements: lit characters, wet ground, sunlit arch);
+  re-baselined. Grim cheek (47000, cap326) to confirm.
+
 ## 2026-12-04 ~8:30 PM: FRAME CAPTURE / REPLAY (runtime/src/gpu/frame_capture.h, tools/replay.sh)
 - SCDA_CAPTURE=<dir>,<frame>,<count> writes capture.bin (renderer regs + presented counter, every Frame incl.
   partials with vertex/index snapshots + shader microcode) and physical.bin (512 MB physical view, textures

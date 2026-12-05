@@ -328,7 +328,8 @@ uint32_t TextureElementBytes(uint32_t format)
     case 6: return 4;  // k_8_8_8_8
     case 18: return 8; // k_DXT1
     case 19:           // k_DXT2_3
-    case 20: return 16; // k_DXT4_5
+    case 20:            // k_DXT4_5
+    case 49: return 16; // k_DXN (two BC4 blocks: X, Y)
     case 24:            // k_16
     case 27:            // k_16_EXPAND
     case 30: return 2;  // k_16_FLOAT
@@ -351,7 +352,7 @@ bool IsFloatTextureFormat(uint32_t format)
     return (format >= 24 && format <= 32) || (format >= 36 && format <= 38);
 }
 
-bool IsBlockCompressed(uint32_t format) { return format >= 18 && format <= 20; }
+bool IsBlockCompressed(uint32_t format) { return (format >= 18 && format <= 20) || format == 49; }
 static uint32_t Align32(uint32_t v) { return (v + 31) & ~31u; }
 static uint32_t Log2(uint32_t v) { return v >= 16 ? 4 : v >= 8 ? 3 : v >= 4 ? 2 : v >= 2 ? 1 : 0; }
 
@@ -496,8 +497,32 @@ static uint32_t Swizzle(const uint32_t ch[4], uint32_t swizzle)
 
 // One DXT1 / DXT2_3 / DXT4_5 block (dwords already endian-swapped, little-endian layout) ->
 // 16 texels of channels (R, G, B, A).
+// One BC4 / DXT5-alpha style block (8 bytes: two endpoints, 16 3-bit indices) -> 16 values.
+static void DecodeBc4(const uint32_t* d, uint32_t out[16])
+{
+    const uint64_t bits = uint64_t(d[0]) | (uint64_t(d[1]) << 32);
+    uint32_t a[8] = { uint32_t(bits & 0xFF), uint32_t((bits >> 8) & 0xFF) };
+    for (uint32_t i = 2; i < 8; i++)
+        a[i] = a[0] > a[1] ? ((8 - i) * a[0] + (i - 1) * a[1]) / 7
+             : i < 6 ? ((6 - i) * a[0] + (i - 1) * a[1]) / 5 : i == 6 ? 0 : 255;
+    for (uint32_t i = 0; i < 16; i++)
+        out[i] = a[(bits >> (16 + i * 3)) & 7];
+}
+
 static void DecodeBlock(uint32_t format, const uint32_t* d, uint32_t out[16][4])
 {
+    if (format == 49) // k_DXN: two BC4 blocks, Y first then X (ATI 3Dc order)
+    {
+        // Blacklist fetches every DXN with swizzle WZYX (.x = W, .y = Z): W/X = X, Z/Y = Y, so both that and
+        // an identity swizzle read (X, Y). Order measured on the 73 normal maps of cap325: dX/dv ~ dY/du
+        // (height field) correlates 0.61 with the second block as X, 0.22 with the first.
+        uint32_t y[16], x[16];
+        DecodeBc4(d, y);
+        DecodeBc4(d + 2, x);
+        for (uint32_t i = 0; i < 16; i++)
+            out[i][0] = x[i], out[i][1] = y[i], out[i][2] = y[i], out[i][3] = x[i];
+        return;
+    }
     const uint32_t* color = format == 18 ? d : d + 2;
     uint32_t c0 = color[0] & 0xFFFF, c1 = color[0] >> 16, bits = color[1], pal[4][4];
     for (uint32_t i = 0; i < 2; i++)

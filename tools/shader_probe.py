@@ -33,7 +33,7 @@ EXE = os.path.join(ROOT, "runtime", "build", "blacklist.exe")
 IMAGE = os.path.join(ROOT, "assets", "game", "default.img")
 RUNNER = os.path.join(ROOT, "scratch", "run_test.py")
 
-DEST = re.compile(r"^\t(r\d+|ps|vt|oC[0-3]|oDepth|a0|p0)(\.[xyzw]+)?\s*=[^=]")
+DEST = re.compile(r"^(\t+)(r\d+|ps|vt|oC[0-3]|oDepth|a0|p0)(\.[xyzw]+)?\s*=[^=]")
 SCALAR = {"ps", "oDepth", "a0", "p0"}
 
 
@@ -60,9 +60,9 @@ def instrument(hlsl, x, y):
         m = DEST.match(line.rstrip("\r"))
         if not m or not line.rstrip("\r").rstrip().endswith(";") or slot >= 4096:
             continue
-        reg = m.group(1)
+        indent, reg = m.group(1), m.group(2)
         value = "float4(%s, 0, 0, 0)" % ("float(%s)" % reg if reg in ("a0", "p0") else reg) if reg in SCALAR else reg
-        out.append("\tif (s_probeHit) g_Probe[%d] = %s;" % (slot, value))
+        out.append("%sif (s_probeHit) g_Probe[%d] = %s;" % (indent, slot, value))
         probes.append((slot, i + 1, line.strip()))
         slot += 1
     return "\n".join(out), probes

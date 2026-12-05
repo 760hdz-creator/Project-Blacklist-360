@@ -4058,12 +4058,18 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         const float watchScale = TargetScale(r, r.lastLayout.samplePitch);
         const int hx = int(std::lround((watchX + ox) * int(r.lastLayout.samplesX) * double(watchScale))),
                   hy = int(std::lround((watchY + oy) * int(r.lastLayout.samplesY) * double(watchScale)));
-        D3D11_TEXTURE2D_DESC td;
-        r.last->texture->GetDesc(&td);
+        // Every bound colour target (MRT slots 1-3 too: G-buffer normals etc.), logged when its texel changed.
         static std::unordered_map<uint32_t, ComPtr<ID3D11Texture2D>> staging;
-        static uint64_t lastValue = ~0ull;
-        if (hx >= 0 && hy >= 0 && uint32_t(hx) < td.Width && uint32_t(hy) < td.Height)
+        static uint64_t lastValue[4] = { ~0ull, ~0ull, ~0ull, ~0ull };
+        for (uint32_t n = 0; n < 4; n++)
         {
+            ColorTarget* t = r.boundTargets[n];
+            if (!t || !t->texture)
+                continue;
+            D3D11_TEXTURE2D_DESC td;
+            t->texture->GetDesc(&td);
+            if (hx < 0 || hy < 0 || uint32_t(hx) >= td.Width || uint32_t(hy) >= td.Height)
+                continue;
             auto& st = staging[td.Format];
             if (!st)
             {
@@ -4077,34 +4083,34 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
             }
             D3D11_BOX box{ UINT(hx), UINT(hy), 0, UINT(hx + 1), UINT(hy + 1), 1 };
             D3D11_MAPPED_SUBRESOURCE map;
-            if (st)
-            {
-                m_context->CopySubresourceRegion(st.Get(), 0, 0, 0, 0, r.last->texture.Get(), 0, &box);
-                if (SUCCEEDED(m_context->Map(st.Get(), 0, D3D11_MAP_READ, 0, &map)))
-                {
-                    uint64_t v = 0;
-                    memcpy(&v, map.pData, td.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8 : 4);
-                    m_context->Unmap(st.Get(), 0);
-                    if (v != lastValue)
-                    {
-                        float c[4] = {};
-                        if (td.Format == DXGI_FORMAT_R16G16B16A16_FLOAT)
-                            for (int i = 0; i < 4; i++)
-                                c[i] = HalfToFloat(uint32_t(v >> (16 * i)) & 0xFFFF);
-                        else
-                            for (int i = 0; i < 4; i++)
-                                c[i] = float((v >> (8 * i)) & 0xFF) / 255.0f;
-                        RuntimeLog("[pixel] draw %u vs %016llx ps %016llx rt %08X/%08X blend %08X fmt %u -> %.3f %.3f %.3f %.3f\n",
-                            m_lastDrawn + m_lastSkipped - 1, (unsigned long long)d.vs->hash, (unsigned long long)d.ps->hash, r.regs[kRegRbSurfaceInfo],
-                            r.regs[kRegRbColorInfo], r.regs[0x2201], uint32_t(td.Format), c[0], c[1], c[2], c[3]);
-                        RuntimeLog("[pixel]   cull %08X (mode %u ccw %u) vport xs %.3f ys %.3f vte %08X\n", r.regs[0x2205], HostCullMode(r.regs),
-                            uint32_t(HostFrontCounterClockwise(r.regs)), std::bit_cast<float>(r.regs[0x210F]), std::bit_cast<float>(r.regs[0x2111]), r.regs[0x2206]);
-                        RuntimeLog("[pixel]   psbools %08X %08X %08X %08X loops %08X %08X\n", r.regs[kRegBoolConstants + 4], r.regs[kRegBoolConstants + 5],
-                            r.regs[kRegBoolConstants + 6], r.regs[kRegBoolConstants + 7], r.regs[kRegLoopConstants + 16], r.regs[kRegLoopConstants + 31]);
-                        lastValue = v;
-                    }
-                }
-            }
+            if (!st)
+                continue;
+            m_context->CopySubresourceRegion(st.Get(), 0, 0, 0, 0, t->texture.Get(), 0, &box);
+            if (FAILED(m_context->Map(st.Get(), 0, D3D11_MAP_READ, 0, &map)))
+                continue;
+            uint64_t v = 0;
+            memcpy(&v, map.pData, td.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8 : 4);
+            m_context->Unmap(st.Get(), 0);
+            if (v == lastValue[n])
+                continue;
+            lastValue[n] = v;
+            float c[4] = {};
+            if (td.Format == DXGI_FORMAT_R16G16B16A16_FLOAT)
+                for (int k = 0; k < 4; k++)
+                    c[k] = HalfToFloat(uint32_t(v >> (16 * k)) & 0xFFFF);
+            else
+                for (int k = 0; k < 4; k++)
+                    c[k] = float((v >> (8 * k)) & 0xFF) / 255.0f;
+            RuntimeLog("[pixel] draw %u vs %016llx ps %016llx rt %08X/%08X blend %08X fmt %u -> %.3f %.3f %.3f %.3f slot %u\n",
+                m_lastDrawn + m_lastSkipped - 1, (unsigned long long)d.vs->hash, (unsigned long long)d.ps->hash, r.regs[kRegRbSurfaceInfo],
+                r.boundKeys[n], r.regs[0x2201], uint32_t(td.Format), c[0], c[1], c[2], c[3], n);
+            RuntimeLog("[pixel]   cull %08X (mode %u ccw %u) vport xs %.3f ys %.3f vte %08X\n", r.regs[0x2205], HostCullMode(r.regs),
+                uint32_t(HostFrontCounterClockwise(r.regs)), std::bit_cast<float>(r.regs[0x210F]), std::bit_cast<float>(r.regs[0x2111]), r.regs[0x2206]);
+            RuntimeLog("[pixel]   psbools %08X %08X %08X %08X loops %08X %08X\n", r.regs[kRegBoolConstants + 4], r.regs[kRegBoolConstants + 5],
+                r.regs[kRegBoolConstants + 6], r.regs[kRegBoolConstants + 7], r.regs[kRegLoopConstants + 16], r.regs[kRegLoopConstants + 31]);
+        }
+        if (hx >= 0 && hy >= 0)
+        {
             // SCDA_PIXEL_WATCH_DEPTH=1: also the bound depth at that texel (whole-resource copy, slow).
             static const bool watchDepth = getenv("SCDA_PIXEL_WATCH_DEPTH") != nullptr;
             auto z = r.bound ? r.depthTargets.find(r.boundKeys[4]) : r.depthTargets.end();
