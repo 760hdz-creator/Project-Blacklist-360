@@ -9,7 +9,7 @@
 [![Download the latest release](https://img.shields.io/badge/Download-latest%20release-2ea44f?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPGRlZnM%2BPGNsaXBQYXRoIGlkPSJsIj48cmVjdCB3aWR0aD0iMTIiIGhlaWdodD0iMjQiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iciI%2BPHJlY3QgeD0iMTIiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyNCIvPjwvY2xpcFBhdGg%2BPC9kZWZzPjxwYXRoIGQ9Ik03IDUgMi41IDEyIDcgMTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1ZjdmYSIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTcgNSAyMS41IDEyIDE3IDE5IiBmaWxsPSJub25lIiBzdHJva2U9IiNmYjYxMTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8%2BPGcgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyLjMiPjxnIGNsaXAtcGF0aD0idXJsKCNsKSIgc3Ryb2tlPSIjZjVmN2ZhIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjgiIHI9IjMuMyIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTYiIHI9IjMuNiIvPjwvZz48ZyBjbGlwLXBhdGg9InVybCgjcikiIHN0cm9rZT0iI2ZiNjExNiI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSI4IiByPSIzLjMiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE2IiByPSIzLjYiLz48L2c%2BPC9nPjwvc3ZnPgo=)](https://git.8gramlabs.com/8gramlabs/Project-Blacklist-360/releases/latest)
 <a href="https://git.8gramlabs.com/8gramlabs/Project-Blacklist-360/releases/latest"><img src="https://git.8gramlabs.com/badge/8gramlabs/Project-Blacklist-360/downloads.svg" alt="Downloads"></a>
 
-[![Status](https://img.shields.io/badge/status-testing-yellow)](#status)
+[![Status](https://img.shields.io/badge/status-playable-brightgreen)](#status)
 [![Latest release](https://img.shields.io/gitea/v/release/8gramlabs/Project-Blacklist-360?gitea_url=https%3A%2F%2Fgit.8gramlabs.com&color=8A2BE2&label=latest)](https://git.8gramlabs.com/8gramlabs/Project-Blacklist-360/releases/latest)
 [![Report a bug](https://img.shields.io/badge/report-a%20bug-red?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPGRlZnM%2BPGNsaXBQYXRoIGlkPSJsIj48cmVjdCB3aWR0aD0iMTIiIGhlaWdodD0iMjQiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iciI%2BPHJlY3QgeD0iMTIiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyNCIvPjwvY2xpcFBhdGg%2BPC9kZWZzPjxwYXRoIGQ9Ik03IDUgMi41IDEyIDcgMTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1ZjdmYSIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTcgNSAyMS41IDEyIDE3IDE5IiBmaWxsPSJub25lIiBzdHJva2U9IiNmYjYxMTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8%2BPGcgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyLjMiPjxnIGNsaXAtcGF0aD0idXJsKCNsKSIgc3Ryb2tlPSIjZjVmN2ZhIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjgiIHI9IjMuMyIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTYiIHI9IjMuNiIvPjwvZz48ZyBjbGlwLXBhdGg9InVybCgjcikiIHN0cm9rZT0iI2ZiNjExNiI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSI4IiByPSIzLjMiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE2IiByPSIzLjYiLz48L2c%2BPC9nPjwvc3ZnPgo=)](https://git.8gramlabs.com/8gramlabs/Project-Blacklist-360/issues/new?title=Bug:%20)
 [![Ideas](https://img.shields.io/badge/share-ideas-blueviolet?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPGRlZnM%2BPGNsaXBQYXRoIGlkPSJsIj48cmVjdCB3aWR0aD0iMTIiIGhlaWdodD0iMjQiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iciI%2BPHJlY3QgeD0iMTIiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyNCIvPjwvY2xpcFBhdGg%2BPC9kZWZzPjxwYXRoIGQ9Ik03IDUgMi41IDEyIDcgMTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1ZjdmYSIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTcgNSAyMS41IDEyIDE3IDE5IiBmaWxsPSJub25lIiBzdHJva2U9IiNmYjYxMTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8%2BPGcgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyLjMiPjxnIGNsaXAtcGF0aD0idXJsKCNsKSIgc3Ryb2tlPSIjZjVmN2ZhIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjgiIHI9IjMuMyIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTYiIHI9IjMuNiIvPjwvZz48ZyBjbGlwLXBhdGg9InVybCgjcikiIHN0cm9rZT0iI2ZiNjExNiI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSI4IiByPSIzLjMiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE2IiByPSIzLjYiLz48L2c%2BPC9nPjwvc3ZnPgo=)](https://git.8gramlabs.com/8gramlabs/Project-Blacklist-360/issues/new?title=Idea:%20)
@@ -55,7 +55,8 @@ There is also a PS3 version of this project: [Project Blacklist](https://git.8gr
 
 ## Status
 
-**Testing.** The whole campaign loads and plays; it is being tested mission by mission. No release yet. (Updated 2026-12-05.)
+**Playable.** The whole campaign loads and plays, from the prologue through the Paladin, the SMI and every story
+mission on both discs. It is still being tested mission by mission, so expect bugs. (Updated 2026-12-05.)
 
 What works:
 
@@ -68,17 +69,63 @@ What works:
 - **Memory fits a real console.** A new game to the first mission stays under 400 MB, and it was tested with
   a hard 512 MB limit (the Xbox 360's total).
 - **Audio** plays in videos, cutscenes and gameplay (the video sound and the game sound are mixed together).
-
+- **Keyboard and mouse** use the PC version's key layout by default, and mouse look works in game.
 - **DLC, Uplay rewards and Alpha gear** are unlocked from the start (their online services are gone).
 
 Not done yet:
 
 - Missions are tested only near their start. Nothing has been played to the end.
-- The mouse can't be used in menus yet (keyboard and controller work). Mouse look in game works.
+- The mouse can't be used in the game's own menus yet (keyboard and controller work there).
 
 ## Screenshots
 
-### Pause menu: Recomp Settings and Quit Game (2026-12-05)
+Frames saved by the game during test runs of the current build at Scale 4 (not screen captures).
+
+### Current build (2026-12-05)
+
+| | |
+|---|---|
+| ![Prologue: Sam in the jungle at night](docs/screens/now_prologue.jpg) | ![A story cutscene](docs/screens/now_story_scene.jpg) |
+| **Prologue** | **Story cutscene** |
+| ![Briggs and Charlie on the Paladin](docs/screens/now_paladin_crew.jpg) | ![Grim at the SMI](docs/screens/now_paladin_grim.jpg) |
+| **The Paladin crew** | **Grim at the SMI** |
+| ![SMI world map](docs/screens/now_smi_map.jpg) | ![Customize Gear](docs/screens/now_loadout.jpg) |
+| **SMI map** | **Customize Gear** |
+| ![Mission 1, Benghazi market](docs/screens/now_benghazi.jpg) | ![Climbing over rooftops at night](docs/screens/now_rooftops.jpg) |
+| **Mission 1, Benghazi market** | **Rooftops at night** |
+| ![Crossing a yard in the rain](docs/screens/now_rain.jpg) | ![A villa in the jungle at night](docs/screens/now_jungle_night.jpg) |
+| **Rain** | **Jungle at night** |
+
+### Faces up close
+
+| | |
+|---|---|
+| ![Sam, close up](docs/screens/face_sam.jpg) | ![Sam at the SMI](docs/screens/face_sam_smi.jpg) |
+| ![Grim, close up](docs/screens/face_grim.jpg) | ![Charlie, close up](docs/screens/face_charlie.jpg) |
+
+### Before and now
+
+Older builds on the left, the current build on the right. The yellow boxes mark what changed; the numbers match
+the notes under each picture.
+
+**Character halo (2026-12-05).** At Scale 2 to 4, close-ups had a sharp bright outline a few pixels beside faces
+and heads. The depth of field blur works on small quarter-size images; they were being scaled up like the rest of
+the picture, so the blur drew sharp copies of the face instead of a soft glow. They now stay at their console size.
+
+![Character halo, before and now](docs/screens/cmp_halo.jpg)
+
+**Normal maps (2026-12-04).** The textures that give faces, cloth and walls their shape used a format that was
+not decoded, so every lit surface looked flat. Same captured frame on both sides where possible.
+
+![Sam, close up, before and now](docs/screens/cmp_sam_face.jpg)
+
+![Charlie on the Paladin, before and now](docs/screens/cmp_charlie.jpg)
+
+![Benghazi market, before and now](docs/screens/cmp_benghazi.jpg)
+
+![Night mission in the rain, before and now](docs/screens/cmp_night_rain.jpg)
+
+### Menus
 
 The pause menu has two new items. **RECOMP SETTINGS** opens the recomp's settings as a full-screen page in the
 game's own style (on the Paladin it takes the place of GO TO UPLAY, which no longer works). **QUIT GAME** closes
@@ -89,72 +136,6 @@ the game and returns to Windows.
 | ![Mission pause menu with RECOMP SETTINGS and QUIT GAME](docs/screens/pause_mission.jpg) | ![Paladin pause menu with RECOMP SETTINGS and QUIT GAME](docs/screens/pause_paladin.jpg) |
 
 ![The Recomp Settings page](docs/screens/recomp_settings_page.jpg)
-
-### Normal maps fixed (2026-12-04)
-
-Faces in the live cutscenes looked flat, and one eye could light up in shadow, while the pre-rendered intro
-video looked fine. The video is a recording; the cutscenes are drawn live, and the game's normal maps (the
-textures that give faces, cloth and walls their detail) use a texture format that was not decoded. Every lit
-surface now gets its detail back. Left: before the fix. Right: now. Same captured frame on both sides.
-
-**Sam at the SMI, close up**
-
-![Sam at the SMI, close up, before and after the normal map fix](docs/screens/normalmaps_sam_face.jpg)
-
-**Sam at the SMI, Grim behind him**
-
-![Sam at the SMI, before and after the normal map fix](docs/screens/normalmaps_sam_smi.jpg)
-
-**Charlie on the Paladin**
-
-![Charlie, before and after the normal map fix](docs/screens/normalmaps_charlie.jpg)
-
-**Mission 1, Benghazi market**
-
-![Benghazi market, before and after the normal map fix](docs/screens/normalmaps_benghazi.jpg)
-
-**A night map in rain:** the wet ground and Sam's suit
-
-![Night map, before and after the normal map fix](docs/screens/normalmaps_night_map.jpg)
-
-### Earlier progress
-
-Frames the game saved during test runs (not screen captures). Each pair shows an older build on the left and
-the current one on the right. The older frames are from before the brightness fix.
-
-**Prologue** (left: further along the culvert; right: the start of gameplay)
-
-![Prologue, before and now](docs/screens/prologue_compare.jpg)
-
-**The Paladin:** a story scene, and Sam at the SMI
-
-![Paladin, story scene, before and now](docs/screens/paladin_cutscene_compare.jpg)
-
-![Paladin, Sam at the SMI, before and now](docs/screens/paladin_smi_compare.jpg)
-
-**The SMI:** world map and the first mission
-
-![SMI, world map, before and now](docs/screens/smi_map_compare.jpg)
-
-![SMI, first mission overview, before and now](docs/screens/smi_mission1_compare.jpg)
-
-**Mission 1, Safehouse** (Benghazi)
-
-![Mission 1, Benghazi market, before and now](docs/screens/mission1_benghazi_compare.jpg)
-
-**Insurgent Stronghold** (drone sniper section) and **Detention Facility** (disc 2)
-
-![Insurgent Stronghold, drone sniper view, before and now](docs/screens/insurgent_stronghold_compare.jpg)
-
-![Detention Facility, Sam escorting the prisoner, before and now](docs/screens/disc2_detention_compare.jpg)
-
-**Ten more story missions**, about five minutes after loading from a save (top: before, bottom: now)
-
-![Ten story missions in game, before and now](docs/screens/all_missions_compare.jpg)
-
-**HD Texture Pack:** standard textures (left) and the HD pack (right), same frame
-
-![Standard textures and HD Texture Pack](docs/screens/hd_texture_pack.jpg)
 
 ## Installing and playing
 
