@@ -222,6 +222,9 @@ default. QUIT GAME in the pause menu closes the game.
   (kept on this PC only).
 - **Uplay rewards unlocked:** Uplay no longer works on Xbox 360, so its four rewards (suits, gear and the
   customization pack) are unlocked from the start.
+- **DLC and pre-order items unlocked:** the Xbox Live bonus packs (early-access weapons, suit glows, Upper Echelon,
+  4E Eclipse, Revenant and Elite suits, boots, gloves, the Dead Coast and Billionaire's Yacht maps, multiplayer
+  skins and weapons) can no longer be bought, so they are unlocked from the start.
 - **Alpha gear unlocked:** the Spider-Bot phone app that unlocked the Alpha goggles, boots and gloves is gone, so
   they are unlocked from the start too.
 - **Master volume** (F1 > Audio): the Xbox game only has separate voice, music and effects sliders.

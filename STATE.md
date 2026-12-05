@@ -5,6 +5,13 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-05 ~2:30 PM: DLC PACKAGES UNLOCKED (online_unlocks.cpp)
+- Unlock ids 2000..2029 (Xbox Live pre-order / DLC packages, names via scratch/unlock_names.py sub_829CE818) forced
+  on like the Uplay ids: getter 1, all stored in the svc+1124 map at the first getter call, setter forced to 1.
+  boot511: "35 unlock ids stored, 0 without a map entry"; m1 normal. 2035 Passport left alone.
+  SCDA_LOCK_DLC=1 = old. NOT seen on the gear screen. Paid DLC with its own data (content packages) is not
+  on the discs and is not covered.
+
 ## 2026-12-05 ~2 PM: MOUSE LOOK FIXED (input.cpp MouseWindow)
 - Cause: the title polls XamInputGetState 2-4 times per frame (boot508 SCDA_TRACE_INPUT); MouseTake drained the
   delta on the first poll, the rest saw 0 -> right stick flickered full/zero, no usable turning.

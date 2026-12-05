@@ -1,4 +1,9 @@
-// Online rewards that can no longer be earned, unlocked: Uplay rewards and Spider-Bot Alpha gear.
+// Online rewards and DLC that can no longer be earned or bought, unlocked: Xbox Live pre-order / DLC packages,
+// Uplay rewards and Spider-Bot Alpha gear.
+// DLC packages: unlock ids 2000..2029 (names in sub_829CE818, offers UBIPACKAGE0020xx: early-access weapons,
+// glows, Upper Echelon / 4E Eclipse / Revenant / Elite suits, boots, gloves, Dead Coast and Billionaire's Yacht
+// maps, MP skins and weapons). Same unlock map as the Uplay rewards below. 2035 (Uplay Passport) is left alone.
+// SCDA_LOCK_DLC=1 keeps them locked.
 // Uplay rewards unlocked. Uplay on Xbox 360 is shut down, so its four Blacklist rewards (SC6REWARD01XBOX360,
 // SC6REWARD02..04: suits, gear and a customization pack) can no longer be redeemed in-game.
 //
@@ -18,15 +23,25 @@
 
 namespace
 {
-constexpr uint32_t kFirstId = 2030, kLastId = 2034;
+constexpr uint32_t kFirstDlc = 2000, kLastDlc = 2029, kFirstUplay = 2030, kLastUplay = 2034;
 
-bool Unlock()
+bool UnlockUplay()
 {
     static const bool on = getenv("SCDA_LOCK_UPLAY_REWARDS") == nullptr;
     return on;
 }
 
-bool IsRewardId(uint32_t id) { return id >= kFirstId && id <= kLastId; }
+bool UnlockDlc()
+{
+    static const bool on = getenv("SCDA_LOCK_DLC") == nullptr;
+    return on;
+}
+
+// An unlock id this file forces on.
+bool IsForcedId(uint32_t id)
+{
+    return (UnlockDlc() && id >= kFirstDlc && id <= kLastDlc) || (UnlockUplay() && id >= kFirstUplay && id <= kLastUplay);
+}
 }
 
 extern "C" PPC_FUNC(__imp__sub_8294BEB0);
@@ -34,7 +49,7 @@ extern "C" PPC_FUNC(__imp__sub_8294BEB0);
 // sub_8294BEB0(svc, id, value): stores value in the unlock map entry for id (returns 1 if the entry exists).
 PPC_FUNC(sub_8294BEB0)
 {
-    if (Unlock() && IsRewardId(ctx.r4.u32))
+    if (IsForcedId(ctx.r4.u32))
         ctx.r5.u64 = 1;
     __imp__sub_8294BEB0(ctx, base);
 }
@@ -44,22 +59,28 @@ extern "C" PPC_FUNC(__imp__sub_82961488);
 PPC_FUNC(sub_82961488)
 {
     const uint32_t id = ctx.r4.u32;
-    if (Unlock() && IsRewardId(id))
+    if (IsForcedId(id))
     {
         static uint32_t storedSvc;
         if (storedSvc != ctx.r3.u32)
         {
             storedSvc = ctx.r3.u32;
-            for (uint32_t i = kFirstId; i <= kLastId; i++)
+            int stored = 0, missing = 0;
+            for (uint32_t i = kFirstDlc; i <= kLastUplay; i++)
             {
+                if (!IsForcedId(i))
+                    continue;
                 PPCContext c = ctx;
                 c.r3.u64 = storedSvc;
                 c.r4.u64 = i;
                 c.r5.u64 = 1;
                 __imp__sub_8294BEB0(c, base);
-                fprintf(stderr, "[uplay] reward unlock id %u: %s (Uplay is offline)\n", i,
-                        c.r3.u32 ? "unlocked" : "no map entry, getter only");
+                c.r3.u32 ? stored++ : missing++;
+                if (!c.r3.u32)
+                    fprintf(stderr, "[unlock] id %u: no map entry (getter only)\n", i);
             }
+            fprintf(stderr, "[unlock] DLC %s, Uplay rewards %s: %d unlock ids stored, %d without a map entry\n",
+                    UnlockDlc() ? "unlocked" : "locked", UnlockUplay() ? "unlocked" : "locked", stored, missing);
         }
         ctx.r3.u64 = 1;
         return;
