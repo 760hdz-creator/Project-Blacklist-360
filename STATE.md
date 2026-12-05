@@ -39,6 +39,10 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
     SetDisplayInfo) to get item rects in movie space -> screen; (2) mouse over rect -> set focus (same path
     as d-pad), click -> activate (A), right click -> B, wheel -> scroll; (3) cursor drawn in the overlay
     (own art, PC-port style) while a menu is up, hidden in gameplay. Start with title + pause menus.
+  * Menu object (sub_83381508 add item): +620 item count/last id, +584 map id -> item, +608 id list;
+    sub_8337CAA0 refresh -> sub_83375040 writes "textField"/"textFieldTwo"/"textFieldThree" of each item clip
+    (GFx Value) and sub_83354578. Item rects: read the item clip GFx Value -> DisplayObject matrix/bounds
+    (GFx internals, PPC) - next session starts here. Alternative: UI text draw rects from the renderer.
 
 ## 2026-12-05 ~1 PM: SPIDER-BOT ALPHA GEAR UNLOCKED (runtime/src/online_unlocks.cpp, was uplay_rewards.cpp)
 - Mobile app ("W2G") rewards: profile = sub_8280D530(..), W2G object = profile+376 (sub_828178D0 registers
