@@ -18,9 +18,9 @@ struct DisplaySettings
     // [Display] Ultrawide=1 (off by default): in a window wider than 16:9 the view widens (Hor+) instead of
     // the 16:9 picture with bars at the sides. The HUD and menus are stretched to the window.
     bool ultrawide = false;
-    // [Display] FrameRate=30|60 (default 30, the console's cap). 60: the guest vblank runs at 120 Hz (the
-    // game flips every second vblank); the game runs on wall time, so its speed is unchanged. Not above
-    // 60: the PC version's physics and logic misbehave at higher rates.
+    // [Display] FrameRate=30|60|120|144|240|0 (0 = unlimited; default 30, the console's cap). The guest vblank
+    // runs at 2x the cap (the game flips every second vblank; unlimited = 1000 Hz); the game runs on wall time,
+    // so its speed is unchanged. Above 60 is experimental: the PC version's physics and logic misbehave there.
     uint32_t frameRate = 30;
     // Post-processing on the presented frame (F1 menu, Graphics). Defaults leave the image as the
     // console made it. The game's own 4x MSAA is always on.

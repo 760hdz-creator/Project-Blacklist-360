@@ -89,7 +89,7 @@ void Apply(const DisplaySettings& s)
     g_renderer->SetLodBias(s.textureSharpness * -0.5f);
     g_renderer->SetGamma(float(s.gamma) / 100.0f);
     g_renderer->SetUltrawide(s.ultrawide);
-    InterruptsSetVblankRate(s.frameRate >= 60 ? 120 : 60);
+    InterruptsSetVblankRate(s.frameRate == 0 ? 1000 : s.frameRate * 2); // the game flips every 2nd vblank
     g_renderer->SetHdr({ s.hdr, float(s.hdrPeakNits), float(s.hdrPaperWhiteNits) });
     SetFovOverride(float(s.fov));
 }
@@ -183,12 +183,17 @@ void DisplayTab(DisplaySettings& s)
     ImGui::Checkbox("Ultrawide", &s.ultrawide);
     Hint("In a window wider than 16:9, shows more of the scene at the sides instead of black bars. "
          "The HUD and menus are stretched to the window.");
-    int rate = s.frameRate >= 60 ? 1 : 0;
-    const char* const rates[] = { "30 (console)", "60" };
-    if (ImGui::Combo("Frame rate cap", &rate, rates, 2))
-        s.frameRate = rate ? 60 : 30;
-    Hint("Raises the game's 30 fps cap to 60. Game speed is unchanged (the game runs on wall time). Needs a fast "
-         "CPU and GPU; heavy scenes may run between 30 and 60. Not higher: the PC version's physics break above 60.");
+    static const uint32_t rateValues[] = { 30, 60, 120, 144, 240, 0 };
+    const char* const rates[] = { "30 (console)", "60", "120 (experimental)", "144 (experimental)", "240 (experimental)", "Unlimited (experimental)" };
+    int rate = 0;
+    for (int i = 0; i < 6; i++)
+        if (rateValues[i] == s.frameRate)
+            rate = i;
+    if (ImGui::Combo("Frame rate cap", &rate, rates, 6))
+        s.frameRate = rateValues[rate];
+    Hint("Raises the game's 30 fps cap. Game speed is unchanged (the game runs on wall time). Needs a fast CPU and GPU; "
+         "heavy scenes run below the cap. Above 60 is EXPERIMENTAL: the PC version's physics and game logic misbehave "
+         "above 60; go back to 60 if something acts strange.");
     const bool hdrDisplay = g_renderer->HdrDisplay();
     ImGui::BeginDisabled(!hdrDisplay && !s.hdr);
     ImGui::Checkbox("HDR output", &s.hdr);

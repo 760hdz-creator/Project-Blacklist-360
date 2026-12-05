@@ -776,8 +776,10 @@ void DrawVideoPanel()
                  { { "Windowed", "windowed" }, { "Borderless", "borderless" }, { "Fullscreen", "fullscreen" } });
     SettingCombo("Resolution", "1280x720 times this. Higher is sharper and needs a faster graphics card.", "Display", "Scale", "1",
                  { { "1x (720p)", "1" }, { "1.5x (1080p)", "1.5" }, { "2x (1440p)", "2" }, { "3x (2160p)", "3" }, { "4x (2880p)", "4" } });
-    SettingCombo("Frame rate", "The game plays at the same speed at both. 30 is the Xbox's own.", "Display", "FrameRate", "30",
-                 { { "30 (original)", "30" }, { "60", "60" } });
+    SettingCombo("Frame rate", "Same game speed at every cap. 30 is the Xbox's own. Above 60 is experimental: physics may misbehave.",
+                 "Display", "FrameRate", "30",
+                 { { "30 (original)", "30" }, { "60", "60" }, { "120 (experimental)", "120" }, { "144 (experimental)", "144" },
+                   { "240 (experimental)", "240" }, { "Unlimited (experimental)", "0" } });
     SettingCombo("V-Sync", nullptr, "Display", "VSync", "1", { { "On", "1" }, { "Off", "0" } });
     SettingCombo("Field of view", "75 is the game's own.", "Display", "FOV", "75",
                  { { "75 (original)", "75" }, { "85", "85" }, { "95", "95" }, { "105", "105" } });
