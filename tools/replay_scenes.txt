@@ -2,8 +2,8 @@
 # Captures and settings live in scratch/ (git-ignored, ~0.2-0.7 GB per 3-frame v2 capture); make one with
 #   SCDA_CAPTURE="$PWD/scratch/capN,<frame>,3" SCDA_SETTINGS=... sh tools/save_run.sh N SAVE ROUTE TIMEOUT <frame>
 # v2 captures (host.bin) replay pixel-exact with 3 frames.
-m1_market  scratch/cap320  -                              3000   # mission 1 Benghazi market, gameplay
+m1_market  scratch/cap320  scratch/scale4.ini             3000   # mission 1 Benghazi market, gameplay
 loadout    scratch/cap321  scratch/user_settings30_s1.ini  49500  # Customize Gear: Sam's face (shadow acne fix)
-s_che      scratch/cap322  -                              4500   # map_S_CHE save, route_m1
-s_blo      scratch/cap323  -                              4500   # map_S_BLO save, route_m1
-s_nou      scratch/cap324  -                              4500   # map_S_NOU save, route_m1
+s_che      scratch/cap322  scratch/scale4.ini             4500   # map_S_CHE save, route_m1
+s_blo      scratch/cap323  scratch/scale4.ini             4500   # map_S_BLO save, route_m1
+s_nou      scratch/cap324  scratch/scale4.ini             4500   # map_S_NOU save, route_m1

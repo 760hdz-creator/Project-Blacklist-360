@@ -1871,10 +1871,16 @@ static ID3D11ShaderResourceView* DepthLevel0Crop(ID3D11Device* device, ID3D11Dev
 // Scaled, Okhotsk's point-sampled ripple sim (neighbours 1/128 apart) split into independent
 // sub-lattices and blew up into a checkerboard: moire rings on the water. Colour and depth of a
 // surface share the sample pitch, so they always agree. SCDA_SCALE_SMALL_TARGETS=1: old (all scaled).
+// Blacklist: the quarter-res post buffers (300x180, pitch 320: depth of field, luminance) stay native
+// too. Scaled, the DOF blur's few sparse taps (one quarter texel apart) read sharp copies of the
+// image instead of coarse texels: a hard ghost outline beside faces and heads in close-ups at
+// Scale > 1 instead of the soft console blur. The G-buffer (pitch 640) and the main targets stay
+// scaled. SCDA_NATIVE_PITCH=<n>: threshold (160 = old).
 static float TargetScale(const DrawResources& r, uint32_t samplePitch)
 {
     static const bool scaleAll = getenv("SCDA_SCALE_SMALL_TARGETS") != nullptr;
-    return !scaleAll && samplePitch <= 160 ? 1.0f : r.scale;
+    static const uint32_t nativePitch = getenv("SCDA_NATIVE_PITCH") ? uint32_t(atoi(getenv("SCDA_NATIVE_PITCH"))) : 320;
+    return !scaleAll && samplePitch <= nativePitch ? 1.0f : r.scale;
 }
 
 static ColorTarget* ColorTargetFor(ID3D11Device* device, ID3D11DeviceContext* context, DrawResources& r, uint32_t key)

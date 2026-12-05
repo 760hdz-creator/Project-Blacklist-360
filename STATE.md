@@ -6,14 +6,26 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
 ## NEXT (user requests, 2026-12-05 ~4 PM)
-1. HALO / GHOSTING AROUND CHARACTERS (user screenshot: close-up of Sam, bright soft fringe around the head and ear
-   against the dark background, plus faint dots on the face). Suspects: a depth-based post pass (DOF / SSAO /
-   bloom) reading depth at a different scale or stale depth (Scale > 1 targets vs scale-1 small targets;
-   depth writeback off since a7b16a2 - try SCDA_DEPTH_WRITEBACK=131072), or a half-res blur upsample. Start:
-   capture a close-up (route_ab cutscene ~47000 / loadout 49500, cap321) and replay with SCDA_DEPTH_WRITEBACK
-   and Scale 1 vs 4; SCDA_PIXEL_WATCH on a halo pixel to find the pass.
+1. README REFRESH (user, 2026-12-05 evening): replace the gameplay pictures with current-build shots, nice zoomed
+   faces, keep some old ones side by side with small yellow boxes + captions on what changed; status badge and
+   Status section -> PLAYABLE.
 2. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
 3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
+
+## 2026-12-05 ~6 PM: CHARACTER HALO FIXED (TargetScale native pitch 320)
+- Symptom at Scale > 1 only: hard ghost outline ~4 guest px beside faces/heads in DOF close-ups (route_ab 48750
+  Sam, boot514 window dump). Scale 1 = soft console DOF bleed (authentic).
+- Cause: DOF chain (draws ~553-586: 1200->600->300x180 downsample, 4x4 min-depth CoC ps ceb2adb1, blurs,
+  composite ps c4f316a8) runs on 300x180 buffers (pitch 320). Scaled, the blur's sparse taps (a quarter texel
+  apart) read sharp shifted copies -> outline. Fix: pitch <= 320 stays native (DOF + luminance buffers); G-buffer
+  is pitch 640 and stays scaled. SCDA_NATIVE_PITCH=160 = old.
+- Test bench: cap325 (Scale 1 capture) replays at Scale 4 without host state and shows the bug (out/np_cmp.png).
+  cap329 = Scale 4 capture of 46941-46970 (Grim, little DOF).
+- replay_check: tools/replay_scenes.txt now uses scratch/scale4.ini ([Display] Scale=4) - the default scale is 3
+  now and the captures are Scale 4 (every scene was 100% different with "-"). With the fix: m1 0.000%, others
+  <= 0.17% (same as before the fix, pre-existing drift; baseline not re-made).
+- "Faint dots on the face" = dust-mote sprites (ps 95473a32, 64x64 blob texture 08DAA000) drawn after the tonemap
+  with depth test off by the game: authentic, left alone.
 
 ## 2026-12-05 ~3:30 PM: PC KEY LAYOUT, SETTINGS PAGE NAV (user confirmed DLC + Uplay gear work in game)
 - keybinds.cpp defaults = PC version table (user screenshot): Space/Shift/Enter A, Q B, E X, LCtrl Y, MMB LB,
