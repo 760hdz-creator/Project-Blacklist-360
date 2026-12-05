@@ -14,8 +14,16 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   vs boot510: camera turned ~180 deg by 3250.
 - Still stick emulation: turn speed capped by the game's max stick turn rate. PC mouse axes are stripped
   from the 360 binary (no aMouseX / MouseSensitivity strings). Direct yaw injection = camera controller hook (todo).
-- Menus: no mouse handlers found in the binary besides Scaleform's own API (onMouseMove/_xmouse/CaptureMouse);
-  dynamicflash.umd looks compressed. Mouse menus = per-screen hooks (sub_83423E78 focus / sub_8341BF70) - big.
+- MENU MOUSE (user chose FULL hover + click, PC-port style cursor; NOT started beyond research):
+  * Movies: names in default.img (SC6IconsXbox360.gfx, PTT_Generic.gfx, fonts_*.gfx, cover2cover_01.swf ...) but
+    no FWS/CWS/GFX header and no AS2 strings (gotoAndStop, onPress, _parent) in lin_inflate output of
+    dynamicflash.umd (168 MB), UMDs/menu.umd/.ass, Blacklist.umd. Movies are packed some other way (LZX?) -
+    unknown whether they keep mouse handlers. CaptureMouse 0x820819EC is only an engine ini key.
+  * Blacklist.umd keeps the PC input config (eActionInputType_MouseAndKeyboard, ePlatform_PC actions).
+  * Next: find how GFx movies load (hook the file read of a .gfx name, dump the bytes) and check for mouse
+    handlers; if present feed GFx HandleEvent(MouseEvent). Else per-screen: menu item add sub_83381508,
+    focus/activate sub_83423E78 -> sub_8341BF70; item rects needed (from UI draws?). Cursor: own art in
+    the overlay, not the PC port file.
 
 ## 2026-12-05 ~1 PM: SPIDER-BOT ALPHA GEAR UNLOCKED (runtime/src/online_unlocks.cpp, was uplay_rewards.cpp)
 - Mobile app ("W2G") rewards: profile = sub_8280D530(..), W2G object = profile+376 (sub_828178D0 registers
