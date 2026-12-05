@@ -222,9 +222,59 @@ struct Capture
 };
 } // namespace
 
+// SCDA_DUMP_GUEST=<file>,<frame>: at that presented frame, every committed readable region of the 4 GB guest
+// space (heap, image, physical views) to <file>: per region u32 guest address, then a WritePacked record.
+// For finding game data (strings, objects) the GPU-only physical.bin does not hold.
+static void DumpGuestMemory(uint64_t presented)
+{
+    static const char* env = getenv("SCDA_DUMP_GUEST");
+    static unsigned long long frame = ~0ull;
+    static std::string path;
+    static bool parsed = false, done = false;
+    if (!env || done)
+        return;
+    if (!parsed)
+    {
+        parsed = true;
+        const char* comma = strrchr(env, ',');
+        if (comma)
+            path.assign(env, comma), frame = strtoull(comma + 1, nullptr, 10);
+    }
+    if (presented < frame)
+        return;
+    done = true;
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f)
+        return;
+    uint8_t* base = static_cast<uint8_t*>(GuestPtr(0));
+    uint64_t regions = 0, bytes = 0;
+    for (uint64_t a = 0; a < (1ull << 32);)
+    {
+        MEMORY_BASIC_INFORMATION mbi;
+        if (!VirtualQuery(base + a, &mbi, sizeof(mbi)))
+            break;
+        const uint64_t start = uint64_t(static_cast<uint8_t*>(mbi.BaseAddress) - base);
+        uint64_t end = std::min<uint64_t>(start + mbi.RegionSize, 1ull << 32);
+        const DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_WRITECOPY;
+        // 0xC0000000+ / 0xE0000000+ alias the 0xA0000000 physical view: one copy is enough.
+        if (mbi.State == MEM_COMMIT && (mbi.Protect & readable) && !(mbi.Protect & PAGE_GUARD) && start < 0xC0000000ull)
+        {
+            const uint32_t at = uint32_t(start);
+            fwrite(&at, 4, 1, f);
+            WritePacked(f, base + start, size_t(end - start));
+            regions++, bytes += end - start;
+        }
+        a = end > a ? end : a + 0x1000;
+    }
+    fclose(f);
+    RuntimeLog("[dump] guest memory at frame %llu -> %s: %llu regions, %llu MB\n", (unsigned long long)presented, path.c_str(),
+        (unsigned long long)regions, (unsigned long long)(bytes >> 20));
+}
+
 void FrameCaptureObserve(const Frame& frame, const RegisterFile& regs, uint64_t presented,
     const std::function<void(const std::string&)>& saveHostState)
 {
+    DumpGuestMemory(presented);
     const Config& c = CaptureConfig();
     static Capture cap;
     if (c.dir.empty() || cap.done)

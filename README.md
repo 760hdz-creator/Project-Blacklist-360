@@ -55,7 +55,7 @@ There is also a PS3 version of this project: [Project Blacklist](https://git.8gr
 
 ## Status
 
-**Testing.** The whole campaign loads and plays; it is being tested mission by mission. No release yet. (Updated 2026-12-04.)
+**Testing.** The whole campaign loads and plays; it is being tested mission by mission. No release yet. (Updated 2026-12-05.)
 
 What works:
 
@@ -74,6 +74,18 @@ Not done yet:
 - Missions are tested only near their start. Nothing has been played to the end.
 
 ## Screenshots
+
+### Pause menu: Recomp Settings and Quit Game (2026-12-05)
+
+The pause menu has two new items. **RECOMP SETTINGS** opens the recomp's settings as a full-screen page in the
+game's own style (on the Paladin it takes the place of GO TO UPLAY, which no longer works). **QUIT GAME** closes
+the game and returns to Windows.
+
+| Mission pause | Paladin pause |
+|---|---|
+| ![Mission pause menu with RECOMP SETTINGS and QUIT GAME](docs/screens/pause_mission.jpg) | ![Paladin pause menu with RECOMP SETTINGS and QUIT GAME](docs/screens/pause_paladin.jpg) |
+
+![The Recomp Settings page](docs/screens/recomp_settings_page.jpg)
 
 ### Normal maps fixed (2026-12-04)
 
@@ -192,7 +204,8 @@ Game data, settings and saves stay. RecompLauncher installs get their updates th
 
 ## PC features
 
-All in the F1 menu. Everything is off or console-like by default.
+All in the F1 menu, also opened from the pause menu (RECOMP SETTINGS). Everything is off or console-like by
+default. QUIT GAME in the pause menu closes the game.
 
 - **Display:** internal resolution (1x to 4x), FXAA or SMAA anti-aliasing, sharpening, NVIDIA Image Scaling,
   texture sharpness, anisotropic filtering, brightness, field of view, Ultrawide (more of the scene on 21:9
@@ -210,6 +223,16 @@ All in the F1 menu. Everything is off or console-like by default.
 - **Sharp on scaled displays:** the game renders at the screen's real resolution (for example 4K at 150%).
 
 ## Progress log
+
+<details>
+<summary><b>2026-12-05</b> (click to expand)</summary>
+
+- **Pause menu.** New RECOMP SETTINGS item (missions: after SETTINGS; Paladin: in place of GO TO UPLAY) opens
+  the settings as a full-screen page styled like the game's pause screens. New QUIT GAME item below QUIT TO
+  TITLE SCREEN closes the game. The items are added where the game builds its pause list, so they look and
+  move like the game's own. SCDA_NATIVE_PAUSE_MENU=1 keeps the original menu.
+
+</details>
 
 <details>
 <summary><b>2026-12-04</b> (click to expand)</summary>

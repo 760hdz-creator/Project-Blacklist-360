@@ -5,6 +5,23 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-05 ~12:30 AM: PAUSE MENU RECOMP SETTINGS + QUIT GAME (runtime/src/pause_menu.cpp) - done, verified
+- Builders: sub_833B54D0 Paladin pause, sub_833B58E8 mission pause. Item = sub_83381508(menu, UTF-16BE text,
+  int* id, 13); id table 0x82277AE0 (ints 0..35; SETTINGS 1, UPLAY 4, QUIT TO TITLE 9). Other builders with
+  SETTINGS (sub_833B5690, sub_833A5880, sub_833A55D8, sub_833A5738: no QUIT TO TITLE, maybe co-op/online) are
+  NOT hooked yet.
+- Activation: sub_83423E78 reads the focused item's *id, calls sub_8341BF70(screen, id) -> command queue
+  (+696/+700, popped by sub_833BFFC8, state at +680). Our ids 0x52530001/2 are handled in sub_8341BF70.
+  Found with SCDA_WATCH_WRITE=<id addr> SCDA_WATCH_READS=1 (new: hardware read watch, profiler.cpp).
+- RECOMP SETTINGS -> OverlayRequestOpen(true): full-screen page mode (overlay.cpp PageMenu; Bahnschrift font
+  from C:\Windows\Fonts, default font if missing). SCDA_MENU_PAGE=1 with SCDA_MENU opens it at start.
+  QUIT GAME -> ExitProcess(0). SCDA_NATIVE_PAUSE_MENU=1 = original menu.
+- Overlay draws after the frame dump: use SCDA_DUMP_BACKBUFFER=1 (scda_window_N.bmp) to see it.
+  Scripted runs feed no pad to the overlay (LB/RB/B untestable there).
+- Routes: scratch/route_pause5.txt (m1 pause > RECOMP SETTINGS), route_pause6.txt (QUIT GAME),
+  route_paladin.txt (ABORT MISSION -> Paladin ~frame 5000, pause, RECOMP SETTINGS). map_HUB save = cutscene.
+- SCDA_DUMP_GUEST=<file>,<frame> (frame_capture.cpp): guest virtual memory dump (heap strings, tables).
+
 ## 2026-12-04 ~10:25 PM: DXN NORMAL MAPS FIXED (SMI eyes / faces, and every lit surface)
 - Cause: Xenos format 49 (k_DXN, 2-channel BC5 normal maps) was unsupported -> texture skipped -> tangent
   normal (1,1,0) or garbage -> one eye lit in shadow (cap325 draw 329 ps fad62917694be042, s1 0789C000),

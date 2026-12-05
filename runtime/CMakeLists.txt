@@ -130,6 +130,7 @@ add_executable(scda
     src/xma_blacklist.cpp
     src/memtrack.cpp
     src/filemgr_trace.cpp
+    src/pause_menu.cpp
     src/fence_trace.cpp
     src/camera_trace.cpp
     src/imports_stubs.cpp

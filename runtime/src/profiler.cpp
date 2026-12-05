@@ -160,8 +160,12 @@ static LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e)
     }
     for (int i = 0; i < g_watchCount; i++)
         if (dr6 >> i & 1)
-            RuntimeLog("[watch] tid %lu write %08X = %08X (BE) by %s\n", GetCurrentThreadId(), g_watchAddr[i],
-                _byteswap_ulong(*(uint32_t*)GuestPtr(g_watchAddr[i])), chain.c_str());
+        {
+            // Read watches: reading the value here would trigger the watch again.
+            static const bool reads = getenv("SCDA_WATCH_READS") != nullptr;
+            RuntimeLog("[watch] tid %lu access %08X = %08X (BE) by %s\n", GetCurrentThreadId(), g_watchAddr[i],
+                reads ? 0u : _byteswap_ulong(*(uint32_t*)GuestPtr(g_watchAddr[i])), chain.c_str());
+        }
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
@@ -188,7 +192,9 @@ static void WatchThread()
                     for (int i = 0; i < g_watchCount; i++)
                     {
                         *dr[i] = DWORD64(GuestPtr(g_watchAddr[i]));
-                        c.Dr7 |= (1ull << (i * 2)) | (0b1101ull << (16 + i * 4)); // local enable, write, 4 bytes
+                        // local enable, 4 bytes, write (RW 01) or SCDA_WATCH_READS=1: read or write (RW 11)
+                        static const bool reads = getenv("SCDA_WATCH_READS") != nullptr;
+                        c.Dr7 |= (1ull << (i * 2)) | ((reads ? 0b1111ull : 0b1101ull) << (16 + i * 4));
                     }
                     SetThreadContext(h, &c);
                 }

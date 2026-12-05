@@ -748,6 +748,171 @@ void Menu()
     ImGui::End();
 }
 
+// Full-screen page (OverlayRequestOpen(true): the pause menu's RECOMP SETTINGS), drawn like the game's own pause
+// screens: dark grid backdrop, big mint title, category rows on the left (selected: teal bar, mint text), the
+// settings panel on the right, button prompts at the bottom. Colors sampled from the pause screen (2026-12-04).
+std::atomic<bool> g_page;
+ImFont* g_pageTitle; // Bahnschrift (Windows 10+), the closest system font to the game's; null: default font
+ImFont* g_pageBody;
+float g_fontScale = 1.0f; // io.FontGlobalScale for the default font (the page fonts are loaded at full size)
+
+ImU32 Rgb(int r, int g, int b, int a = 255) { return IM_COL32(r, g, b, a); }
+
+void LoadPageFonts(float scale)
+{
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->AddFontDefault();
+    char windir[MAX_PATH];
+    if (!GetWindowsDirectoryA(windir, MAX_PATH))
+        return;
+    const std::string path = std::string(windir) + "\\Fonts\\bahnschrift.ttf";
+    if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+        return;
+    ImFontConfig cfg;
+    cfg.OversampleH = 2;
+    g_pageBody = io.Fonts->AddFontFromFileTTF(path.c_str(), 17.0f * scale, &cfg);
+    g_pageTitle = io.Fonts->AddFontFromFileTTF(path.c_str(), 34.0f * scale, &cfg);
+}
+
+void PageMenu()
+{
+    ImGuiIO& io = ImGui::GetIO();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const ImVec2 o = vp->WorkPos, size = vp->WorkSize;
+    const float w = size.x, h = size.y;
+    if (g_pageBody)
+        io.FontGlobalScale = 1.0f;
+    ImGui::SetNextWindowPos(o);
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("##recomp settings page", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar(2);
+    if (g_pageBody)
+        ImGui::PushFont(g_pageBody);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    // Backdrop: near black, the Shadownet grid (square cells, 12 rows), a darker band behind the header.
+    dl->AddRectFilled(o, ImVec2(o.x + w, o.y + h), Rgb(2, 6, 8, 242));
+    const float cell = h / 12.0f;
+    for (float x = o.x + fmodf(w * 0.5f, cell); x < o.x + w; x += cell)
+        dl->AddLine(ImVec2(x, o.y), ImVec2(x, o.y + h), Rgb(31, 40, 42, 160));
+    for (float y = o.y; y < o.y + h; y += cell)
+        dl->AddLine(ImVec2(o.x, y), ImVec2(o.x + w, y), Rgb(31, 40, 42, 160));
+    dl->AddRectFilled(o, ImVec2(o.x + w, o.y + h * 0.085f), Rgb(6, 14, 16, 230));
+    dl->AddLine(ImVec2(o.x, o.y + h * 0.085f), ImVec2(o.x + w, o.y + h * 0.085f), Rgb(60, 110, 100, 200));
+    dl->AddRectFilled(ImVec2(o.x, o.y + h * 0.9f), ImVec2(o.x + w, o.y + h), Rgb(6, 14, 16, 230));
+    dl->AddLine(ImVec2(o.x, o.y + h * 0.9f), ImVec2(o.x + w, o.y + h * 0.9f), Rgb(60, 110, 100, 200));
+    const ImU32 mint = Rgb(111, 220, 185), dim = Rgb(120, 140, 136), white = Rgb(240, 245, 245);
+    // Header strip: the recomp's name, like SHADOWNET on the game's screens.
+    const float left = o.x + w * 0.055f;
+    dl->AddText(ImVec2(left, o.y + h * 0.085f * 0.5f - ImGui::GetFontSize() * 0.5f), mint, "SPLINTER CELL BLACKLIST RECOMP");
+    // Title block.
+    float y = o.y + h * 0.2f;
+    if (g_pageTitle)
+    {
+        dl->AddText(g_pageTitle, g_pageTitle->FontSize, ImVec2(left, y), mint, "RECOMP SETTINGS");
+        y += g_pageTitle->FontSize * 1.02f;
+    }
+    else
+    {
+        ImGui::SetWindowFontScale(2.4f);
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(left, y), mint, "RECOMP SETTINGS");
+        y += ImGui::GetFontSize() * 1.05f;
+        ImGui::SetWindowFontScale(1.0f);
+    }
+    dl->AddText(ImVec2(left, y), white, "GAME PAUSED");
+    y += ImGui::GetFontSize() * 1.9f;
+    // Category rows (mouse: click; pad/keyboard: LB/RB, Q/E): the game's pause list look.
+    static const char* const kNames[kTabs] = { "DISPLAY", "GRAPHICS", "CONTROLS", "AUDIO", "ACHIEVEMENTS", "UPDATE" };
+    static int current = 0;
+    if (g_capture.load() < 0 && ImGui::IsKeyPressed(ImGuiKey_Q, false))
+        g_tabStep = -1;
+    if (g_capture.load() < 0 && ImGui::IsKeyPressed(ImGuiKey_E, false))
+        g_tabStep = 1;
+    int next = current;
+    if (g_openTab >= 0)
+        next = g_openTab;
+    else if (g_tabStep)
+        next = (current + g_tabStep + kTabs) % kTabs;
+    g_tabStep = 0;
+    g_openTab = -1;
+    const float rowW = w * 0.27f, rowH = ImGui::GetFontSize() * 2.1f;
+    for (int i = 0; i < kTabs; i++)
+    {
+        const ImVec2 a(left - w * 0.004f, y), b(left + rowW, y + rowH - 2.0f);
+        ImGui::SetCursorScreenPos(a);
+        ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("row", ImVec2(b.x - a.x, b.y - a.y)))
+            next = i;
+        const bool hovered = ImGui::IsItemHovered();
+        ImGui::PopID();
+        ImGui::PopItemFlag();
+        if (i == current)
+        {
+            dl->AddRectFilled(a, b, Rgb(46, 72, 82, 220));
+            dl->AddRectFilled(a, ImVec2(a.x + 3.0f, b.y), mint);
+        }
+        else
+            dl->AddRectFilled(a, b, hovered ? Rgb(28, 44, 50, 200) : Rgb(10, 20, 24, 150));
+        dl->AddText(ImVec2(left + w * 0.006f, y + (rowH - 2.0f - ImGui::GetFontSize()) * 0.5f), i == current ? mint : dim, kNames[i]);
+        y += rowH;
+    }
+    if (next != current && current == 2)
+        g_capture = -1; // left the Controls tab
+    const bool switched = next != current;
+    current = next;
+    // Settings panel.
+    const ImVec2 pa(o.x + w * 0.38f, o.y + h * 0.2f), pb(o.x + w * 0.945f, o.y + h * 0.86f);
+    dl->AddRectFilled(pa, pb, Rgb(4, 12, 15, 225));
+    dl->AddRect(pa, pb, Rgb(60, 110, 100, 200));
+    dl->AddRectFilled(pa, ImVec2(pb.x, pa.y + 3.0f), mint);
+    const float em = ImGui::GetFontSize();
+    ImGui::SetCursorScreenPos(ImVec2(pa.x + em, pa.y + em * 0.9f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(111 / 255.0f, 220 / 255.0f, 185 / 255.0f, 1.0f));
+    ImGui::TextUnformatted(kNames[current]);
+    ImGui::PopStyleColor();
+    ImGui::SetCursorScreenPos(ImVec2(pa.x + em, ImGui::GetCursorScreenPos().y + em * 0.3f));
+    if (switched || ImGui::IsWindowAppearing())
+        ImGui::SetNextWindowFocus();
+    ImGui::BeginChild("page body", ImVec2(pb.x - pa.x - 2 * em, pb.y - ImGui::GetCursorScreenPos().y - em * 0.8f), ImGuiChildFlags_NavFlattened);
+    const DisplaySettings before = g_settings;
+    ImGui::PushItemWidth(-em * 15.0f);
+    ImGui::PushTextWrapPos(0.0f);
+    switch (current)
+    {
+    case 0: DisplayTab(g_settings); break;
+    case 1: GraphicsTab(g_settings); break;
+    case 2: ControlsTab(); break;
+    case 3: AudioTab(); break;
+    case 4: AchievementsTab(); break;
+    default: UpdateTab(); break;
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::PopItemWidth();
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    Save(before, g_settings);
+    // Prompts, like the game's footer: category switch and back.
+    const PromptStyle style = CurrentPromptStyle();
+    const bool kb = style == PromptStyle::Keyboard, ps = style == PromptStyle::PS4 || style == PromptStyle::PS5;
+    char prompts[160];
+    snprintf(prompts, sizeof(prompts), "%s  CATEGORY        %s  BACK        CHANGES SAVE AT ONCE", kb ? "Q / E" : ps ? "L1 / R1" : "LB / RB",
+             kb ? "ESC" : ps ? "CIRCLE" : "B");
+    const float tw = ImGui::CalcTextSize(prompts).x;
+    dl->AddText(ImVec2(o.x + (w - tw) * 0.5f, o.y + h * 0.95f - em * 0.5f), white, prompts);
+    // B / Circle backs out to the pause menu, unless it is closing a popup or ending an edit.
+    if (g_padArmed && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) && !ImGui::IsAnyItemActive() &&
+        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && g_capture.load() < 0)
+        PostMessageW(g_hwnd, kOverlayToggleMessage, 0, 0);
+    if (g_pageBody)
+        ImGui::PopFont();
+    ImGui::End();
+    io.FontGlobalScale = g_fontScale;
+}
+
 bool ToastVisible()
 {
     const updater::State st = updater::Get().state;
@@ -901,7 +1066,8 @@ void InitImGui()
     // The default font is 13 px: scale with the window (720 rows = 1.25x).
     const float scale = std::clamp(float(g_renderer->Height()) / 576.0f, 1.0f, 3.5f);
     style.ScaleAllSizes(scale);
-    io.FontGlobalScale = scale;
+    io.FontGlobalScale = g_fontScale = scale;
+    LoadPageFonts(scale);
     ImGui_ImplWin32_Init(g_hwnd);
     g_imgui = true;
 }
@@ -931,7 +1097,9 @@ void Draw()
     ImGui_ImplWin32_NewFrame();
     FeedImGuiGamepad(io);
     ImGui::NewFrame();
-    if (open)
+    if (open && g_page)
+        PageMenu();
+    else if (open)
         Menu();
     else
         Toast();
@@ -951,6 +1119,7 @@ void OverlayAttach(D3D11Renderer& renderer, HWND hwnd, const DisplaySettings& se
     if (const char* menu = getenv("SCDA_MENU"))
     {
         g_openTab = std::clamp(atoi(menu), 0, kTabs - 1);
+        g_page = getenv("SCDA_MENU_PAGE") != nullptr;
         g_open = true;
         SetInputBlocked(true);
     }
@@ -982,6 +1151,8 @@ bool OverlayToggle()
 {
     const bool open = !g_open;
     g_open = open;
+    if (!open)
+        g_page = false;
     SetInputBlocked(open);
     RuntimeLog("[menu] %s\n", open ? "open" : "closed");
     return open;
@@ -989,8 +1160,10 @@ bool OverlayToggle()
 
 bool OverlayOpen() { return g_open; }
 
-void OverlayRequestOpen()
+void OverlayRequestOpen(bool page)
 {
+    if (g_hwnd && !g_open)
+        g_page = page;
     if (g_hwnd && !g_open)
         PostMessageW(g_hwnd, kOverlayOpenMessage, 0, 0);
 }
