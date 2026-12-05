@@ -1860,6 +1860,16 @@ const RegisterFile& D3D11Renderer::Registers() const
     return m_draw ? m_draw->regs : none;
 }
 
+void D3D11Renderer::LoadReplayState(const RegisterFile& regs, uint64_t presented)
+{
+    m_presented = presented;
+    if (!m_draw)
+        return;
+    m_draw->regs = regs;
+    m_draw->stateDirty = m_draw->texDirty = true;
+    m_draw->aluDirty[0] = m_draw->aluDirty[1] = true;
+}
+
 void D3D11Renderer::ApplyRegisterWrites(const Frame& frame, size_t end)
 {
     DrawResources& r = *m_draw;
@@ -2994,6 +3004,10 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
             m_lastDrawn + m_lastSkipped, (unsigned long long)d.vs->hash, (unsigned long long)d.ps->hash, r.regs[kRegRbSurfaceInfo],
             r.regs[kRegRbColorInfo], r.regs[0x2201], r.regs[0x2104], r.regs[0x2200], r.regs[kRegRbDepthInfo], r.regs[0x2206], r.regs[0x2113],
             r.regs[0x2114], r.regs[0x2080], r.regs[0x2205], r.regs[0x2204], r.regs[0x2202], r.regs[0x210E], d.indexBase, d.indexCount, used.c_str());
+        // Viewport PA_CL_VPORT_XSCALE..ZOFFSET (0x210F-0x2114) and scissors (screen 0x200E/F, window 0x2081/2, generic 0x2090/1).
+        RuntimeLog("[rtrace]   vport %g %g %g %g scissor screen %08X %08X window %08X %08X generic %08X %08X\n",
+            std::bit_cast<float>(r.regs[0x210F]), std::bit_cast<float>(r.regs[0x2110]), std::bit_cast<float>(r.regs[0x2111]),
+            std::bit_cast<float>(r.regs[0x2112]), r.regs[0x200E], r.regs[0x200F], r.regs[0x2081], r.regs[0x2082], r.regs[0x2090], r.regs[0x2091]);
         for (uint32_t i = 0; i < 6; i++) // PA_CL_UCP_i_X..W (0x2388 + 4i) of each enabled user clip plane
             if ((r.regs[0x2204] >> i) & 1)
                 RuntimeLog("[rtrace]   ucp%u %g %g %g %g\n", i, std::bit_cast<float>(r.regs[0x2388 + i * 4]), std::bit_cast<float>(r.regs[0x2389 + i * 4]),
@@ -3187,8 +3201,24 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         }
         // SCDA_TRACE_CONSTS=<index base hex>: draws with that index base also log their vertex/index
         // snapshot hashes, draw state, PS c0, bool and vertex fetch constants and VS c0-c255.
+        // SCDA_TRACE_CONSTS_PS=<ps hash hex>: the same for draws with that pixel shader (index bases vary per run).
         static const uint32_t constsIb = getenv("SCDA_TRACE_CONSTS") ? strtoul(getenv("SCDA_TRACE_CONSTS"), nullptr, 16) : 0;
-        if (constsIb && d.indexBase == constsIb)
+        static const uint64_t constsPs = getenv("SCDA_TRACE_CONSTS_PS") ? strtoull(getenv("SCDA_TRACE_CONSTS_PS"), nullptr, 16) : 0;
+        // SCDA_TRACE_CONSTS_VS=<vs hash hex>[,<vs hash hex>...]: the same for draws with any of those vertex shaders.
+        static const std::vector<uint64_t> constsVs = []
+        {
+            std::vector<uint64_t> v;
+            for (const char* s = getenv("SCDA_TRACE_CONSTS_VS"); s && *s;)
+            {
+                char* end;
+                v.push_back(strtoull(s, &end, 16));
+                s = *end == ',' ? end + 1 : end;
+                if (end == s && *end != ',') break;
+            }
+            return v;
+        }();
+        const bool vsTraced = d.vs && std::find(constsVs.begin(), constsVs.end(), d.vs->hash) != constsVs.end();
+        if ((constsIb && d.indexBase == constsIb) || (constsPs && d.ps && d.ps->hash == constsPs) || vsTraced)
         {
             auto hash = [&](int32_t m)
             {
@@ -3215,6 +3245,14 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
             for (uint32_t c = 0; c < 256; c++)
                 RuntimeLog("[rtrace]   c%u %08X %08X %08X %08X\n", c, r.regs[kRegAluConstants + c * 4], r.regs[kRegAluConstants + c * 4 + 1],
                     r.regs[kRegAluConstants + c * 4 + 2], r.regs[kRegAluConstants + c * 4 + 3]);
+            // PS constants (non-zero only), as floats.
+            for (uint32_t c = 0; c < 256; c++)
+            {
+                const uint32_t b = kRegAluConstants + 1024 + c * 4, p[4] = { r.regs[b], r.regs[b + 1], r.regs[b + 2], r.regs[b + 3] };
+                if (p[0] | p[1] | p[2] | p[3])
+                    RuntimeLog("[rtrace]   psc%u %g %g %g %g\n", c, std::bit_cast<float>(p[0]), std::bit_cast<float>(p[1]),
+                        std::bit_cast<float>(p[2]), std::bit_cast<float>(p[3]));
+            }
         }
     }
     static const std::filesystem::path cacheDir = DefaultShaderCacheDir();
@@ -3951,8 +3989,11 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                 const float scale = TargetScale(r, layout.samplePitch);
                 m_context->CSSetShader(r.depthPyramidCs.Get(), nullptr, 0);
                 m_context->CSSetConstantBuffers(0, 1, r.saturateRect.GetAddressOf());
-                const int32_t rx0 = res.hasRect ? std::max(res.rect[0], 0) : 0, ry0 = res.hasRect ? std::max(res.rect[1], 0) : 0;
-                const int32_t rw = res.hasRect ? std::max(res.rect[2] - rx0, 0) : int32_t(w), rh = res.hasRect ? std::max(res.rect[3] - ry0, 0) : int32_t(h);
+                // SCDA_DEPTH_RESOLVE_FULL=1 (experiment): ignore the rect, copy the whole destination size.
+                static const bool depthFull = getenv("SCDA_DEPTH_RESOLVE_FULL") != nullptr;
+                const bool useRect = res.hasRect && !depthFull;
+                const int32_t rx0 = useRect ? std::max(res.rect[0], 0) : 0, ry0 = useRect ? std::max(res.rect[1], 0) : 0;
+                const int32_t rw = useRect ? std::max(res.rect[2] - rx0, 0) : int32_t(w), rh = useRect ? std::max(res.rect[3] - ry0, 0) : int32_t(h);
                 uint32_t lw = w, lh = h;
                 for (size_t m = 0; m < z.mipUav.size(); m++)
                 {
@@ -4963,7 +5004,8 @@ void D3D11Renderer::Present(const Frame& frame)
 static uint32_t TexelToRgba8(DXGI_FORMAT format, const uint8_t* p)
 {
     float c[4] = { 0, 0, 0, 1 };
-    if (format == DXGI_FORMAT_D32_FLOAT_S8X24_UINT) // depth dumps: unorm24 depth in RGB (R high), stencil in A
+    // Depth dumps (targets are R32G8X24_TYPELESS): unorm24 depth in RGB (R high), stencil in A.
+    if (format == DXGI_FORMAT_D32_FLOAT_S8X24_UINT || format == DXGI_FORMAT_R32G8X24_TYPELESS)
     {
         float z;
         memcpy(&z, p, 4);
@@ -5023,7 +5065,7 @@ static std::vector<uint32_t> ReadTarget(ID3D11Device* device, ID3D11DeviceContex
     if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &m)))
         return out;
     const uint32_t bpp = td.Format == DXGI_FORMAT_R16G16B16A16_FLOAT || td.Format == DXGI_FORMAT_R32G32_FLOAT ||
-        td.Format == DXGI_FORMAT_D32_FLOAT_S8X24_UINT ? 8 : 4;
+        td.Format == DXGI_FORMAT_D32_FLOAT_S8X24_UINT || td.Format == DXGI_FORMAT_R32G8X24_TYPELESS ? 8 : 4;
     out.resize(size_t(td.Width) * td.Height);
     // SCDA_RT_STATS=1: log the FP16 maxima (rgb, alpha) of each target read back (dumps squash to 8-bit).
     static const bool stats = getenv("SCDA_RT_STATS") != nullptr;

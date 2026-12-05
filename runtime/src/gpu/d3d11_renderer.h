@@ -46,6 +46,8 @@ public:
     static void RequestReset();
     // Register state after the last frame executed (SCDA_TRACE_FRAME replays the next frame's log on it).
     const RegisterFile& Registers() const;
+    // SCDA_REPLAY (frame_capture.h): start from a captured register file and presented-frame counter.
+    void LoadReplayState(const RegisterFile& regs, uint64_t presented);
     // [Display] CleanGoggles: drop the goggle scanline overlay and the noise displacement.
     void SetCleanGoggles(bool on) { m_cleanGoggles = on; }
     // User display gamma (F1 Brightness, 1 = the title's ramp unchanged), applied through the gamma ramp.

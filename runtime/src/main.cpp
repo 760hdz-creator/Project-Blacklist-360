@@ -483,6 +483,15 @@ int main(int argc, char** argv)
     }
     RuntimeLog("[loader] %s: sha256 %s\n", imagePath, sha.c_str());
 
+    // SCDA_REPLAY=<dir>: renderer only, fed from a frame capture (gpu/frame_capture.h); the render
+    // thread exits the process when done. Shaders compile synchronously so no draw is skipped.
+    if (getenv("SCDA_REPLAY"))
+    {
+        _putenv("SCDA_SYNC_SHADERS=1");
+        HostWindowStart(LoadDisplaySettings(SettingsPath()));
+        for (;;)
+            Sleep(1000);
+    }
     CommandProcessorStart();
     if (!getenv("SCDA_HEADLESS"))
         HostWindowStart(LoadDisplaySettings(SettingsPath()));

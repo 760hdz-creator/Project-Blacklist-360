@@ -154,7 +154,7 @@ const CompiledShader& GetCompiledShader(const ShaderBlob& blob, const std::files
             std::string err;
             shader->bytecode = CompileHlsl(hlsl, blob.type == ShaderType::Pixel, &err);
             shader->ok = !shader->bytecode.empty();
-            printf("[shader] %s override: %s %s\n", name, shader->ok ? "ok" : "FAILED", err.c_str());
+            fprintf(stderr, "[shader] %s override: %s %s\n", name, shader->ok ? "ok" : "FAILED", err.c_str());
             if (shader->ok)
                 g_readyCount++;
             return *g_compiled.emplace(blob.hash, std::move(shader)).first->second;

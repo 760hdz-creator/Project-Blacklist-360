@@ -559,6 +559,10 @@ static bool ExecutePacket(uint32_t h, const Pm4Payload& p, int depth, CpStats& s
             st.skipped++;
             return true;
         }
+        // SCDA_TRACE_ALU_LOAD=<swap>: each LOAD_ALU_CONSTANT of that swap (source, first register, size).
+        static unsigned long long aluSwap = getenv("SCDA_TRACE_ALU_LOAD") ? strtoull(getenv("SCDA_TRACE_ALU_LOAD"), nullptr, 10) : ~0ull;
+        if (Gpu().swapCounter == aluSwap)
+            RuntimeLog("[aluload] %08X -> reg %04X dwords %u\n", guest, ConstantBase(p(1)), dwords);
         for (uint32_t i = 0; i < dwords; i++)
             SetGpuRegister(ConstantBase(p(1)) + i, GuestLoad32(guest + i * 4));
         return true;

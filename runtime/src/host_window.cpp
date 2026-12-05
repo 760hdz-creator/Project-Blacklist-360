@@ -12,6 +12,7 @@
 #include <gpu/d3d11_renderer.h>
 #include <gpu_state.h>
 #include <gpu/draw_state.h>
+#include <gpu/frame_capture.h>
 #include <gpu/shader_compiler.h>
 #include <host_window.h>
 #include <input.h>
@@ -197,11 +198,38 @@ static void RenderThread(DisplaySettings s)
     OverlayAttach(renderer, hwnd, s);
     Frame frame;
     DWORD lastTitle = 0;
+    // SCDA_REPLAY=<dir> (frame_capture.h): the captured Frames instead of the title's, then exit.
+    FrameCaptureState replay;
+    size_t replayNext = 0;
+    const bool replaying = !FrameReplayDir().empty();
+    if (replaying)
+    {
+        if (!FrameReplayLoad(FrameReplayDir(), replay))
+        {
+            fflush(nullptr);
+            ExitProcess(3);
+        }
+        renderer.LoadReplayState(replay.regs, replay.presented);
+    }
+    auto nextFrame = [&](Frame& out)
+    {
+        if (!replaying)
+            return Frames().PopFrame(out);
+        if (replayNext == replay.frames.size())
+        {
+            RuntimeLog("[replay] done: %zu Frames executed, presented %llu\n", replayNext,
+                (unsigned long long)renderer.PresentedFrames());
+            fflush(nullptr);
+            ExitProcess(0);
+        }
+        out = replay.frames[replayNext++];
+        return true;
+    };
     for (;;)
     {
         if (uint32_t w = g_resizeW.exchange(0))
             renderer.Resize(w, g_resizeH.load());
-        if (!Frames().PopFrame(frame))
+        if (!nextFrame(frame))
         {
             // The title may be waiting for a query result before it swaps: run the queries it has
             // issued so far (partial frame), then collect results.
@@ -360,6 +388,8 @@ static void RenderThread(DisplaySettings s)
         LARGE_INTEGER t0, t1;
         QueryPerformanceCounter(&t0);
         TimelineEvent('R', frame.partial, uint32_t(frame.draws.size()));
+        if (!replaying)
+            FrameCaptureObserve(frame, renderer.Registers(), renderer.PresentedFrames());
         renderer.Present(frame);
         TimelineEvent('r', frame.partial);
         QueryPerformanceCounter(&t1);

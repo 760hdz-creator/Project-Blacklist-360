@@ -797,7 +797,22 @@ int32_t HostDepthBias(const RegisterFile& r, float& slopeScale)
         scale = std::bit_cast<float>(r[0x2382]);
         offset = std::bit_cast<float>(r[0x2383]);
     }
-    slopeScale = scale * (1.0f / 16.0f); // xenos::kPolygonOffsetScaleSubpixelUnit
+    // Slope unit: Xenia uses 1/16 (xenos::kPolygonOffsetScaleSubpixelUnit, "likely", after the R5xx docs'
+    // "slope computed in subpixels (1/12 or 1/16)"). Blacklist's shadow casters (scale -64) get self-
+    // shadow acne with it: black spots on Sam's face in the loadout (runs 309/312) and blotches on his
+    // jeans in mission 1 (replay of capture 318). 1/4 removes both without detaching shadows (runs
+    // 314/315: 1/1 erases the face's real shadows). Empirical: no hardware reference yet.
+    slopeScale = scale * (1.0f / 4.0f);
+    // SCDA_POLY_OFFSET_MUL=<slope>,<offset>: A/B multipliers for both terms (shadow acne tests).
+    static const std::pair<float, float> mul = []
+    {
+        std::pair<float, float> m{ 1.0f, 1.0f };
+        if (const char* s = getenv("SCDA_POLY_OFFSET_MUL"))
+            sscanf(s, "%f,%f", &m.first, &m.second);
+        return m;
+    }();
+    slopeScale *= mul.first;
+    offset *= mul.second;
     if (!offset)
         return 0;
     const bool float24 = (r[kRegRbDepthInfo] >> 16) & 1;

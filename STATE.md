@@ -5,6 +5,20 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-04 ~8:30 PM: FRAME CAPTURE / REPLAY (runtime/src/gpu/frame_capture.h, tools/replay.sh)
+- SCDA_CAPTURE=<dir>,<frame>,<count> writes capture.bin (renderer regs + presented counter, every Frame incl.
+  partials with vertex/index snapshots + shader microcode) and physical.bin (512 MB physical view, textures
+  read live). SCDA_REPLAY=<dir> runs the renderer only on it and exits: ~5 s instead of a 22-min route. All
+  SCDA_* debug vars work (dump frame/draws/depth, HLSL override, traces). tools/replay.sh CAP OUT [FRAME].
+- Accuracy: geometry identical; host-only resolve copies (eye adaptation) are not captured, so use ~30 frames
+  of warm-up (cap318 mission 1: 13% pixels >8/255 off, luma 21.0 live vs 25.8 replay; 3 frames: 91%).
+  v2: snapshot r.resolved host copies (and EDRAM targets) at capture start for exact replays.
+- Captures (scratch, git-ignored, ~1 GB each): cap317 (m1 3000, 3 frames), cap318 (m1 3000, 30),
+  cap319 (loadout 49500, 30: the face bug scene).
+- Depth dumps (z_*.bmp) are now right: earlier ones were half-width/mis-decoded (R32G8X24_TYPELESS).
+- Save shortcut to the loadout: not possible with button-only routes (m1_start resume menu ignores D-pad;
+  the hub needs stick movement). Replay of cap319 replaces it.
+
 ## 2026-12-03 ~10:30 PM: user's first test play (log copy out/user1/, their settings scratch/user_settings.ini)
 - Reported: intro no sound; sound loud / in-game slider "doesn't work right"; videos/cutscenes with missing
   textures and see-through characters; prologue water not water-like; Sam's green light too bright, shadows not
@@ -37,20 +51,65 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   the user's settings. 03_0012_SE_SMI.bik is the SMI data screens; the character cards (Charlie, Briggs,
   Grim) are in-engine. No glitch seen in those frames. Asked the user for a screenshot.
 - OPEN: "some textures looked bad" in the first map.
-- RESUME HERE (paused 2026-12-04 ~2:30 AM by the user):
-  1. User: black spots on Sam's face during the LOADOUT selection screen (route_ab ~44000-52000). Run 280
-     (`SCDA_SETTINGS=scratch/user_settings30.ini save_run.sh 280 newgame route_ab.txt 2200 $(seq -s, 44000 250 52000)`)
-     left 33 frames up to 52000 in out/shots280 (grid.png): NOT REVIEWED YET. Start there; find the loadout
-     frames, zoom on Sam's face at full Scale 4 resolution.
-  2. User: in the SMI cutscene "eyes popping out, faces look strange". Seen in boot270 frame 38000 (Charlie): the
-     eyeballs stay fully lit while the face around them is in shadow. Suspect a missing/wrong eye-occlusion
-     (translucent multiply) draw or an eye shader without shadowing. Plan: pixel watch on an eye
-     (run 281: SCDA_PIXEL_WATCH=37201,303,265 on the Grim card, user_settings30; stopped before frame 37201,
-     no [pixel] output: re-run it). Frames differ between runs by ~20 luma at the same number, so pick a long
-     static shot. Each run to these frames takes ~25-35 min at Scale 4.
-  3. Then: first-map textures ("some looked bad"), water (parked, no reference), in-game category volume sliders
-     (untested), achievement unlock (untested until a mission is finished), rumble in combat (untested).
-  Uncommitted: nothing. All work pushed (origin, forge, github). No release published since 0.1.0.
+- RESUME HERE (paused 2026-12-04 ~6:40 PM, context full; user asked to clear):
+  1. LOADOUT FACE PATCH (black spots on Sam's face, loadout frame 49500 of route_ab; present at Scale 1 and 4):
+     - 2026-12-04 ~7:20 PM CORRECTION: the "shadow geometry wrong" finding below was a DUMP BUG. Depth targets are
+       R32G8X24_TYPELESS; ReadTarget only treated D32_FLOAT_S8X24_UINT as 8 B/texel, so every z_*.bmp before run 310
+       is half-width (x doubled, odd columns = stencil/pad) and decoded with the colour path (noise). Fixed.
+       Re-decoded run 309 (B high byte): draw 123 head depth 0.14-0.21, smooth, at x 315-362: shadow map is RIGHT.
+       Run 309 (G-buffer VS as shadow VS, override confirmed loading: "[shader] ... override: ok" now on stderr)
+       = same as 307, so shadow VS translation is fine too.
+     - NEW SUSPECT: depth bias. Shadow draws: zinfo float24, polyoffset front scale -64 offset -0.000195,
+       zfunc GEQUAL. HostDepthBias converts the offset to D32 ULPs assuming depth in [0.5,1); D3D scales float ULPs
+       by the primitive's exponent, so at shadow depth ~0.18 the host bias is ~4x smaller -> self-shadow acne on
+       the face. A/B: SCDA_POLY_OFFSET_MUL=<slope>,<offset> (run 310 = 1,4).
+     - Mask PS 7c1951bd: s15 receiver depth = k_16_16_FLOAT G-buffer, s14 shadow map = k_24_8_FLOAT 880x880
+       (resolve fmt 6), 3x3 GEQUAL compare r3.z >= tap.
+     - SCDA_TRACE_CONSTS_VS now takes a comma list. G-buffer draws were never const-traced: earlier G-vs-shadow
+       palette/VB comparisons read later traced draws (invalid).
+     - 2026-12-04 ~8:30 PM RESULT: SLOPE term. Mask face crop dark/speckle: default 4575/67, offset x4 (310) no
+       change, no offset (312) 5981/167, slope x4 (314) 2682/35, slope x16 (315) 1211/25 (erases real face
+       shadow). Final-frame face: x4 natural, default blotchy. Gameplay (replay of capture 318, mission 1):
+       x1 = acne blotches on Sam's jeans, x4 clean, 0.36% pixels differ, no detached shadows.
+       DONE: HostDepthBias slope unit 1/4 (Xenia uses 1/16, "likely"; empirical, no hardware reference).
+       Gemini (consulted) claimed 1/16 is wrong and per-pixel is right: x16 over-biases, rejected. ChatGPT
+       unavailable (browser-ai-review not signed in: run ai_review.py --login). VERIFIED run 319 (live, Scale 1):
+       face clean at 49500; replay of cap319 matches live to 0.12% of pixels. Item 1 DONE.
+     OLD NOTES (pre-correction):
+     - Cause chain proven: skipping mask ps 7c1951bd265f13ae (draw 144, screen-space shadow mask -> G of 130004B0)
+       removes it. Mask math (light uv from s15 receiver depth + c0-c3) is CORRECT: PS c0-c3 composed with the
+       camera (draw 68 c8-c11, vport 480/-256) == light VS rows (draws 121-141 c8-c11, vport 362/-362) exactly.
+       Lookups put Sam's head at shadow texel ~(330, 283).
+     - BUG = SHADOW PASS GEOMETRY. Head draws map G-buffer 84-89 (ib 05C88870 074E9100 074F50F0 06DA7220
+       05B0E300 0752B770) -> shadow 121-125,142. Shadow draw 123 writes x 630-722 y 243-307 (y right, x ~340 off)
+       and its depths are scrambled (0.007-0.97 on one head; expected ~0.18). Back-projected shadow head is
+       ~116 units from the G-buffer head. So the shadow VS fbc15d6b901658e9 (and 371709f7 for draw 142)
+       outputs wrong positions; G-buffer VS 753288cdaccf469f is right (final frame pose correct).
+     - Hand-checked shadow VS bone/weight pairing and the 4 swizzled accumulations: consistent. Suspicious:
+       the end `ps = -c13.w - -r1.x` (=0) ... `r0.w = ps` (c7.w*0 = 0) gives w = 0, which would drop the light
+       translation; yet the w=1 override (run 301, scratch/ovr_W) changed almost nothing -> unverified whether
+       VS overrides load (no "[shader] ... override:" line found in logs; printf goes to stdout).
+     - RUN 308 (pending when paused): scratch/ovr_G = G-buffer VS HLSL as the shadow VS (literals c253-255 baked),
+       depth dumps 120-144 in out/draws308. If the shadow head moves to x~330 with sane depth -> translator bug in
+       fbc15d6b's path: diff the two shaders' microcode (scalar co-issue / retain_prev / Subsc operand). If nothing
+       changes -> confirm VS overrides load at all first.
+     - Palettes differ per pass (draw 68 c44+ is non-bone data, 95/127 real bones shifted by one bone); head
+       mesh seems 1-bone (c41-43 same everywhere): probably not the cause, recheck if 308 is inconclusive.
+     - Ruled out: VPOS scale, poly offset, depth crop, resolve rect (SCDA_DEPTH_RESOLVE_FULL), c255 literals,
+       64-column G-buffer tile placement, mask x scale 1/480 (runs 302-304).
+     - Data: out/draws285/289/293/295/299/301/305/306/307 (307 = per-draw depth 60-141), out/boot300.log full
+       rtrace with vport + VS/PS consts. ~22 min per run to 49500 at Scale 1:
+       `SCDA_SETTINGS="G:/Project Blacklist 360/scratch/user_settings30_s1.ini" sh tools/save_run.sh N newgame route_ab.txt 2400 49500`
+       (SCDA_SETTINGS must be absolute: save_run.sh cd's).
+     - After the fix: also check a gameplay frame (user's "shadows not dark" may be the same bug).
+  2. SMI eyes/faces (black eyeball 48750, Grim's faceted cheek 47000, eyes lit in shadow boot270 38000):
+     recheck after the shadow fix before a separate investigation.
+  3. Then first-map textures, water (parked), category volume sliders, achievement unlock, rumble (untested).
+  Notes: we do not clip to PA_SC_WINDOW_SCISSOR. Run 294 (override B) crashed once with 0xC0000005, same
+     override in 299 was fine (intermittent).
+  New debug (uncommitted, runtime/src/gpu/d3d11_renderer.cpp + command_processor.cpp): rtrace "vport" line
+     (viewport + scissors), SCDA_TRACE_CONSTS_PS=<hash> / SCDA_TRACE_CONSTS_VS=<hash> (also dump PS consts),
+     SCDA_TRACE_ALU_LOAD=<swap>, SCDA_DEPTH_RESOLVE_FULL=1. ETAs given: face fix ~8 PM if 308 confirms.
 
 ## 2026-12-03 ~11 PM: STATUS = TESTING (README badges, homepage card). App icon = goggles tile (tools/launcher/app_icon.png), also the launcher header logo.
 
