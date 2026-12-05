@@ -9,9 +9,25 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 1. README REFRESH DONE (c19ea47, pushed): tools/readme_shots.py + spec out/rs/final_cmp.json / gallery.json
    (sources: out/shots515 = route_ab Scale 4 run on the fixed build, readme_settings.ini; out/readme32x replays).
    Homepage card (forge-infra 324153b, Playable + new image) deployed by the user (wrangler) and pushed.
-2. RAW MOUSE AIM (no PC-port deceleration): see 3:40 PM block.
+2. RAW MOUSE AIM (no PC-port deceleration): PARKED, see ~5 PM block (cap is past aTurn).
+2a. (user 2026-12-05 ~4 PM) RECOMP SETTINGS: mouse DPI setting; full PC graphics options for low-end PCs
+   (bloom, LOD, shadows quality/resolution, motion blur, DOF, AO, particles..., the usual bells and whistles).
 2b. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
 3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
+
+## 2026-12-05 ~5 PM: RAW MOUSE AIM - PARKED (time-boxed, not converged)
+- Path: pad poll sub_82522E38 -> sub_8288B650(r4 client, r5 key, f1 value) -> sub_827E4498 -> binding text
+  client+(key+61)*12 ("Axis aTurn DeadZone=0.0" key 226, "Axis aLookUp DeadZone=0.0" key 233, aStrafe 224,
+  aForward 225) exec'd via client vtable +176 = sub_82773A60 (string command exec, then script VM sub_82746928).
+- runtime/src/mouse_aim.cpp + input.cpp MouseToAxis/MouseAimAxis: SCDA_MOUSE_RAW=1 sends the unclamped mouse value
+  (13.7 vs stick 1.0 seen with SCDA_TRACE_AIM). Result: SAME turn as 1.0 (boot536 vs boot537 frames 3140) -> the cap
+  is after aTurn, likely UnrealScript (controller / camera rotation rate). Off by default.
+- Failed: cross-run RAM scans (heap moves per run; yaw rotator copies ~111127 +140/frame at 800 counts/s in boot531,
+  but deltas alias), pre-armed hardware watches (heap moves), in-hook heap scan around the aTurn copy (scan stalls
+  the game, values inflate). Next try: a runtime-armable watch (re-arm Dr0-3 on all threads mid-run) on the aTurn
+  copy found in-run, to reach the script/native code reading aTurn; or find the yaw field via the camera view
+  matrix (renderer VS constants c8-c11) instead of the heap.
+- Watch out: SCDA_FAKE_MOUSE counts scale with wall dt; hitches inflate them.
 
 ## 2026-12-05 ~3:40 PM: FACE BLEED BLOCKS REMOVED + PROMPTS DEFAULT
 - User: blocky face-coloured patches beside Sam's face (cmp_halo new side, cap325 48750 Scale 4). Console look

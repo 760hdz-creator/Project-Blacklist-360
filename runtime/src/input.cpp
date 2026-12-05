@@ -88,6 +88,26 @@ void MouseToStick(int dx, int dy, float sensitivity, bool invertY, int16_t& rx, 
     ry = stick(invertY ? dy : -dy);
 }
 
+void MouseToAxis(int dx, int dy, float sensitivity, bool invertY, float& x, float& y)
+{
+    x = dx * sensitivity / 50.0f;
+    y = (invertY ? dy : -dy) * sensitivity / 50.0f;
+}
+
+static std::atomic<uint64_t> g_mouseAim{ 0 }; // two floats (x, y) of the last poll, 0 = idle
+
+bool MouseAimAxis(float& x, float& y)
+{
+    static const bool on = getenv("SCDA_MOUSE_RAW") != nullptr; // experimental until the turn cap is found
+    const uint64_t v = g_mouseAim.load();
+    if (!on || !v)
+        return false;
+    const uint32_t lo = uint32_t(v), hi = uint32_t(v >> 32);
+    memcpy(&x, &lo, 4);
+    memcpy(&y, &hi, 4);
+    return x != 0.0f || y != 0.0f;
+}
+
 void MouseWindow::Add(double t, int dx, int dy)
 {
     if (!dx && !dy)
@@ -390,6 +410,7 @@ SCDA_IMPORT(XamInputGetState)
         g.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD || !StickIdle(g.sThumbLX, g.sThumbLY, XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) ||
         !StickIdle(g.sThumbRX, g.sThumbRY, XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE));
     bool keyboardActive = false;
+    uint64_t aim = 0; // raw mouse aim of this poll (MouseAimAxis)
     int dx, dy, wheel;
     MouseTake(dx, dy, wheel); // drained every poll so unfocused motion never piles up
     // A scripted run ignores the keyboard and mouse, so typing elsewhere cannot leak into it.
@@ -427,6 +448,12 @@ SCDA_IMPORT(XamInputGetState)
                 int wx, wy;
                 MouseWindowed(dx, dy, wx, wy);
                 MouseToStick(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, rx, ry);
+                float ax, ay;
+                MouseToAxis(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, ax, ay);
+                uint32_t lo, hi;
+                memcpy(&lo, &ax, 4);
+                memcpy(&hi, &ay, 4);
+                aim = (wx || wy) ? (uint64_t(hi) << 32 | lo) : 0;
             }
             g.sThumbRX = rx ? rx : k.sThumbRX;
             g.sThumbRY = ry ? ry : k.sThumbRY;
@@ -472,8 +499,15 @@ SCDA_IMPORT(XamInputGetState)
             MouseWindowed(dx, dy, wx, wy);
             MouseToStick(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, rx, ry);
             g.sThumbRX = rx, g.sThumbRY = ry;
+            float ax, ay;
+            MouseToAxis(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, ax, ay);
+            uint32_t lo, hi;
+            memcpy(&lo, &ax, 4);
+            memcpy(&hi, &ay, 4);
+            aim = (wx || wy) ? (uint64_t(hi) << 32 | lo) : 0;
         }
     }
+    g_mouseAim.store(InputBlocked() ? 0 : aim);
     // SCDA_TRACE_INPUT=1: every poll (frame, host thread, mouse delta, foreground, sticks/buttons).
     static const bool trace = getenv("SCDA_TRACE_INPUT") != nullptr;
     if (trace)
