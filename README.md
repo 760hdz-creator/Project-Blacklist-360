@@ -197,12 +197,16 @@ default. QUIT GAME in the pause menu closes the game.
 - **Display:** internal resolution (1x to 4x), FXAA or SMAA anti-aliasing, sharpening, NVIDIA Image Scaling,
   texture sharpness, anisotropic filtering, brightness, field of view, Ultrawide (more of the scene on 21:9
   instead of black bars), and a 60 fps cap (the console's is 30).
+- **Effects:** shadow quality (Low = the console's shadow map, the lightest; High follows the internal
+  resolution), bloom strength (0 to 200%), depth of field on / off and atmospheric haze on / off. The Low
+  preset picks the lightest of each for low-end PCs.
 - **HDR output** on displays with Windows "Use HDR" on: choose a paper-white level (default 200 nits) and a
   peak (default 1000 nits).
 - **Controls:** keyboard and mouse default to the PC version's layout: WASD move, Shift sprint, C duck, Space
   jump / climb, Q cover, Caps Lock walk / run, right mouse aim, left mouse shoot, R reload, E interact / melee,
   middle mouse gadget, Alt mark, Ctrl execute, F goggles, Z decoy, U fire mode, 1 / 2 / 3 weapons, wheel rolls
-  weapons. Every action can be rebound to a key or mouse button, and controller buttons can be swapped or
+  weapons. Mouse sensitivity, invert and your mouse's DPI (so the same hand movement turns the same on any
+  mouse). Every action can be rebound to a key or mouse button, and controller buttons can be swapped or
   turned off.
 - **Button prompts for your controller:** Xbox, PlayStation (the game's own PlayStation icons, read from your
   disc files), or keyboard and mouse (showing the keys you bound). Auto (the default) switches to the device you

@@ -1876,11 +1876,32 @@ static ID3D11ShaderResourceView* DepthLevel0Crop(ID3D11Device* device, ID3D11Dev
 // image instead of coarse texels: a hard ghost outline beside faces and heads in close-ups at
 // Scale > 1 instead of the soft console blur. The G-buffer (pitch 640) and the main targets stay
 // scaled. SCDA_NATIVE_PITCH=<n>: threshold (160 = old).
+// Game effects (D3D11Renderer::SetGameFx): g_SharedPad bits for the patched shaders (shader_compiler.cpp
+// PatchHlsl): 0-7 bloom percent, 8 depth of field off; plus draw skips and the shadow map scale cap.
+static std::atomic<uint32_t> g_fxPad{ 100 };
+static std::atomic<bool> g_fxHaze{ true };
+static std::atomic<float> g_fxShadowCap{ 0.0f };
+void D3D11Renderer::SetGameFx(const GameFx& fx)
+{
+    g_fxPad = std::min(fx.bloom, 200u) | (fx.depthOfField ? 0u : 0x100u);
+    g_fxHaze = fx.haze;
+    g_fxShadowCap = fx.shadowScaleCap;
+}
+
+// Shadow map: the sun / spot shadow depth target (pitch 880, 880x880, depth-only casters, sampled by the shadow
+// mask pass ps f32f81e4). ShadowQuality caps its scale (Low = console size).
+static constexpr uint32_t kShadowMapPitch = 880;
+
 static float TargetScale(const DrawResources& r, uint32_t samplePitch)
 {
     static const bool scaleAll = getenv("SCDA_SCALE_SMALL_TARGETS") != nullptr;
     static const uint32_t nativePitch = getenv("SCDA_NATIVE_PITCH") ? uint32_t(atoi(getenv("SCDA_NATIVE_PITCH"))) : 320;
-    return !scaleAll && samplePitch <= nativePitch ? 1.0f : r.scale;
+    if (!scaleAll && samplePitch <= nativePitch)
+        return 1.0f;
+    const float cap = g_fxShadowCap.load();
+    if (samplePitch == kShadowMapPitch && cap > 0.0f)
+        return std::min(r.scale, cap);
+    return r.scale;
 }
 
 static ColorTarget* ColorTargetFor(ID3D11Device* device, ID3D11DeviceContext* context, DrawResources& r, uint32_t key)
@@ -2508,6 +2529,7 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
     const float targetScale = TargetScale(r, layout.samplePitch);
     shared.exportBase = r.exportBase;
     shared.exportBytes = r.exportBytes;
+    shared.ucpPad = g_fxPad.load(); // g_SharedPad: game effect bits (SetGameFx)
     shared.positionScale[0] = 1.0f / (targetScale * float(layout.samplesX));
     shared.positionScale[1] = 1.0f / (targetScale * float(layout.samplesY));
 
@@ -3468,6 +3490,8 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
     // scope; the 360 shows nothing there (360 playthrough, Kinshasa scope shots). shortcut: the pass is
     // skipped instead of finding why its input is transparent on the console. SCDA_SCOPE_BAND=1 draws it.
     constexpr uint64_t kScopeBandPs = 0x3a7a1a91e12b339aull;
+    // Graphics > Effects: haze off. (The dust motes share their sprite shaders with HUD icons: no dust switch.)
+    constexpr uint64_t kHazePs = 0xed91b45dfc1b5c90ull;
     static const bool keepScopeBand = getenv("SCDA_SCOPE_BAND") != nullptr;
     // SCDA_SKIP_IB=<ib hex>[/<vs hash hex>][,..]: skip draws with that index base (and VS if given), e.g.
     // one mesh in one pass (debug: is this caster supposed to be in the shadow map?).
@@ -3486,7 +3510,8 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         [&](const auto& s) { return s.first == d.indexBase && (!s.second || (d.vs && d.vs->hash == s.second)); });
     const bool skipped = skipIb || (d.ps && d.ps->hash == kScopeBandPs && !keepScopeBand) || (d.vs && d.ps &&
         std::find_if(skipShaders.begin(), skipShaders.end(), [&](uint64_t h) { return h == d.vs->hash || h == d.ps->hash; }) != skipShaders.end()) ||
-        (clean && d.vs && d.ps && d.vs->hash == kGoggleOverlayVs && d.ps->hash == kGoggleOverlayPs);
+        (clean && d.vs && d.ps && d.vs->hash == kGoggleOverlayVs && d.ps->hash == kGoggleOverlayPs) ||
+        (d.ps && d.ps->hash == kHazePs && !g_fxHaze.load());
     // Fetch slot to replace by its 1x1 average, -1 = none.
     int averageSlot = -1;
     if (clean && d.ps && (d.ps->hash == kGoggleNoisePs || d.ps->hash == kEmfCompositePs ||

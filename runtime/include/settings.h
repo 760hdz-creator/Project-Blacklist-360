@@ -40,6 +40,14 @@ struct DisplaySettings
     bool hdr = false;
     uint32_t hdrPeakNits = 1000;      // [Display] HDRPeak=100..10000
     uint32_t hdrPaperWhiteNits = 200; // [Display] HDRPaperWhite=80..500
+    // Game effects (F1 Graphics > Effects; defaults = the console's look). Bloom=0..200 (percent of the game's
+    // glow, gpu: bright pass ba78c0c5), DepthOfField=0|1 (cutscene / close-up blur, ps c4f316a8), Haze=0|1 (the
+    // atmospheric fog / haze layer, ps ed91b45d), ShadowQuality=Low|Medium|High: shadow map resolution (Low = console 880x880, Medium = up to 2x, High = the
+    // internal resolution scale). Shadow quality applies on the next start; the rest at once.
+    uint32_t bloom = 100;
+    bool depthOfField = true;
+    bool haze = true;
+    enum ShadowQuality { ShadowLow, ShadowMedium, ShadowHigh } shadowQuality = ShadowHigh;
     // [Display] GPU=<adapter name> (display_devices.h ListGpus; empty = the fastest GPU). Applies on the next start.
     std::string gpu;
     // [Display] Monitor=<device name, e.g. \\.\DISPLAY2> (empty = the primary): where the window opens (centred when windowed;
@@ -62,6 +70,10 @@ struct InputSettings
 {
     bool mouseLook = true;         // raw mouse motion drives the right stick while the window has focus
     float mouseSensitivity = 1.0f; // full stick deflection at 50 / sensitivity counts per 1/30 s (0.1..10)
+    // [Input] MouseDPI=100..32000: the mouse's DPI (counts per inch). Sensitivity is tuned at 800; other DPIs scale
+    // the counts by 800 / DPI so the same hand movement turns the same amount on any mouse.
+    uint32_t mouseDpi = 800;
+    float EffectiveSensitivity() const { return mouseSensitivity * 800.0f / float(mouseDpi ? mouseDpi : 800); }
     bool mouseInvertY = false;
     bool sdlGamepads = true;       // [Input] PlayStationNative: SDL3 gamepads (PlayStation, Switch) when no XInput pad
     std::string buttonPrompts = "Auto"; // [Input] ButtonPrompts: Auto|Xbox|PlayStation|Keyboard (prompts.h)
@@ -74,7 +86,7 @@ struct UpdateSettings
 };
 
 DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini); // defaults if missing/invalid
-InputSettings LoadInputSettings(const std::filesystem::path& ini);     // [Input] MouseLook, MouseSensitivity, MouseInvertY, PlayStationNative, ButtonPrompts
+InputSettings LoadInputSettings(const std::filesystem::path& ini);     // [Input] MouseLook, MouseSensitivity, MouseDPI, MouseInvertY, PlayStationNative, ButtonPrompts
 UpdateSettings LoadUpdateSettings(const std::filesystem::path& ini);
 // [Audio] Volume=0..100 (percent, default 100): host master volume over the game's own mix (F1 Audio tab).
 uint32_t AudioVolumeSetting();

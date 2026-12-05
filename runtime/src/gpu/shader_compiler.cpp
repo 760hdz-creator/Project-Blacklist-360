@@ -43,15 +43,45 @@ static uint64_t Fnv1a(const uint8_t* p, size_t n)
 // quarter-size blocks (the console look, very visible in close-ups). The patch upsamples that layer edge-aware:
 // of 4x4 tent taps, those much brighter than this pixel's sharp colour (s4, r3) lose their weight; lights and
 // the rest of the blur keep their look. SCDA_DOF_BLEED=1 keeps the game's composite.
-static constexpr uint64_t kDofCompositePs = 0xc4f316a83765c6cfull;
+// Graphics > Effects (DisplaySettings, d3d11_renderer.cpp SetGameFx) reach these patches through g_SharedPad:
+// bits 0-7 bloom percent (bright pass ba78c0c5 output x percent / 100), bit 8 depth of field off (the DOF
+// composite returns its sharp input). Patched shaders get their own cache name (CachePath, "p2").
+static constexpr uint64_t kDofCompositePs = 0xc4f316a83765c6cfull, kBloomBrightPassPs = 0xba78c0c502510438ull;
 static bool DofPatchOn(uint64_t hash)
 {
     static const bool off = getenv("SCDA_DOF_BLEED") != nullptr;
     return hash == kDofCompositePs && !off;
 }
+static bool Patched(uint64_t hash) { return hash == kDofCompositePs || hash == kBloomBrightPassPs; }
+
+// Inserts text after the line holding anchor (once); false when the anchor is missing.
+static bool InsertAfterLine(std::string& hlsl, const std::string& anchor, const std::string& text)
+{
+    const size_t at = hlsl.find(anchor);
+    if (at == std::string::npos)
+        return false;
+    hlsl.insert(hlsl.find('\n', at) + 1, text);
+    return true;
+}
 
 static void PatchHlsl(uint64_t hash, std::string& hlsl)
 {
+    if (hash == kBloomBrightPassPs)
+    {
+        const std::string out = "oC0.xyz = r1.yzw * r1.xxx;";
+        const size_t at = hlsl.find(out);
+        if (at == std::string::npos)
+            printf("[shader] %016llx: bloom patch site not found, left as is\n", (unsigned long long)hash);
+        else
+            hlsl.replace(at, out.size(), "oC0.xyz = r1.yzw * r1.xxx * (float(g_SharedPad & 255u) / 100.0);");
+        return;
+    }
+    if (hash != kDofCompositePs)
+        return;
+    // Depth of field off: the composite returns its sharp input (s4, fetched first into r3).
+    if (!InsertAfterLine(hlsl, "r3.xyz = tfetch2D(s4_", "\tconst float3 fxSharp = r3.xyz;\n") ||
+        !InsertAfterLine(hlsl, "oC0.w = 1.0;", "\tif (g_SharedPad & 0x100u) oC0.xyz = fxSharp;\n"))
+        printf("[shader] %016llx: DOF off patch site not found\n", (unsigned long long)hash);
     if (!DofPatchOn(hash))
         return;
     const std::string fetch = "r6.xyz = tfetch2D(s1_Texture2DDescriptorIndex, s1_SamplerDescriptorIndex, r0.xy, float2(0, 0)).xyz;";
@@ -85,7 +115,7 @@ static std::filesystem::path CachePath(const ShaderBlob& blob, const std::filesy
 {
     char name[64];
     snprintf(name, sizeof(name), "%016llx.%s.v%u%s.dxbc", (unsigned long long)blob.hash,
-        blob.type == ShaderType::Pixel ? "ps" : "vs", kTranslatorVersion, DofPatchOn(blob.hash) ? "p1" : "");
+        blob.type == ShaderType::Pixel ? "ps" : "vs", kTranslatorVersion, Patched(blob.hash) ? (DofPatchOn(blob.hash) || blob.hash != kDofCompositePs ? "p2" : "p2n") : "");
     return dir / name;
 }
 

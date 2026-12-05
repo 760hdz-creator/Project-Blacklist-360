@@ -68,6 +68,12 @@ InputSettings LoadInputSettings(const std::filesystem::path& ini)
             s.sdlGamepads = Truthy(value);
         else if (key == "buttonprompts")
             s.buttonPrompts = value;
+        else if (key == "mousedpi")
+        {
+            const int v = atoi(value.c_str());
+            if (v >= 100 && v <= 32000)
+                s.mouseDpi = uint32_t(v);
+        }
         else if (key == "mousesensitivity")
         {
             float v = float(atof(value.c_str()));
@@ -147,6 +153,19 @@ DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini)
         }
         else if (key == "hdr")
             s.hdr = Truthy(value);
+        else if (key == "bloom")
+        {
+            int v = atoi(value.c_str());
+            if (v >= 0 && v <= 200)
+                s.bloom = uint32_t(v);
+        }
+        else if (key == "depthoffield")
+            s.depthOfField = Truthy(value);
+        else if (key == "haze")
+            s.haze = Truthy(value);
+        else if (key == "shadowquality")
+            s.shadowQuality = value == "low" ? DisplaySettings::ShadowLow : value == "medium" ? DisplaySettings::ShadowMedium
+                                                                                       : DisplaySettings::ShadowHigh;
         else if (key == "hdrpeak")
         {
             int v = atoi(value.c_str());

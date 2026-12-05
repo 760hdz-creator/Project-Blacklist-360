@@ -68,6 +68,15 @@ public:
     bool LoadHostState(const std::string& path);
     // [Display] CleanGoggles: drop the goggle scanline overlay and the noise displacement.
     void SetCleanGoggles(bool on) { m_cleanGoggles = on; }
+    // Game effects (F1 Graphics > Effects, DisplaySettings): bloom percent, depth of field, haze,
+    // shadow map scale cap (0 = native, 2 = up to 2x, else none; read when targets are made).
+    struct GameFx
+    {
+        uint32_t bloom = 100;
+        bool depthOfField = true, haze = true;
+        float shadowScaleCap = 0.0f; // 0 = no cap
+    };
+    static void SetGameFx(const GameFx& fx);
     // User display gamma (F1 Brightness, 1 = the title's ramp unchanged), applied through the gamma ramp.
     void SetGamma(float gamma) { m_gamma = gamma; }
     // [Display] DrawBackFaces: no back-face culling for opaque, non-stencil draws.

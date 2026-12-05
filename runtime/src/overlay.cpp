@@ -93,6 +93,14 @@ void Apply(const DisplaySettings& s)
     InterruptsSetVblankRate(s.frameRate == 0 ? 1000 : s.frameRate * 2); // the game flips every 2nd vblank
     g_renderer->SetHdr({ s.hdr, float(s.hdrPeakNits), float(s.hdrPaperWhiteNits) });
     SetFovOverride(float(s.fov));
+    // Shadow quality sizes render targets: taken once, at start (the menu says so).
+    static const DisplaySettings::ShadowQuality shadowAtStart = s.shadowQuality;
+    D3D11Renderer::GameFx gfx;
+    gfx.bloom = s.bloom;
+    gfx.depthOfField = s.depthOfField;
+    gfx.haze = s.haze;
+    gfx.shadowScaleCap = shadowAtStart == DisplaySettings::ShadowLow ? 1.0f : shadowAtStart == DisplaySettings::ShadowMedium ? 2.0f : 0.0f;
+    D3D11Renderer::SetGameFx(gfx);
 }
 
 // Writes the keys that changed.
@@ -132,6 +140,14 @@ void Save(const DisplaySettings& before, const DisplaySettings& after)
         save("HDRPeak", std::to_string(after.hdrPeakNits));
     if (before.hdrPaperWhiteNits != after.hdrPaperWhiteNits)
         save("HDRPaperWhite", std::to_string(after.hdrPaperWhiteNits));
+    if (before.bloom != after.bloom)
+        save("Bloom", std::to_string(after.bloom));
+    if (before.depthOfField != after.depthOfField)
+        save("DepthOfField", after.depthOfField ? "1" : "0");
+    if (before.haze != after.haze)
+        save("Haze", after.haze ? "1" : "0");
+    if (before.shadowQuality != after.shadowQuality)
+        save("ShadowQuality", after.shadowQuality == DisplaySettings::ShadowLow ? "Low" : after.shadowQuality == DisplaySettings::ShadowMedium ? "Medium" : "High");
     if (before.gpu != after.gpu)
         save("GPU", after.gpu.empty() ? "Auto" : after.gpu);
     if (before.monitor != after.monitor)
@@ -291,6 +307,9 @@ void Preset(DisplaySettings& s, int level)
     s.antiAliasing = level == 0 ? DisplaySettings::AaOff : DisplaySettings::AaFxaa;
     s.anisotropy = aniso[level];
     s.sharpening = sharpen[level];
+    // Effects: Low drops the costly ones (shadow map resolution, haze); the rest keep the console look.
+    s.shadowQuality = level == 0 ? DisplaySettings::ShadowLow : level == 1 ? DisplaySettings::ShadowMedium : DisplaySettings::ShadowHigh;
+    s.haze = level > 0;
     if (level == 3)
         s.scale = kScales[std::min<int>(int(std::size(kScales)) - 1, ScaleIndex(UpscalingScale(DisplaySettings::UpNative, g_renderer->Height(), 1)) + 1)];
 }
@@ -336,6 +355,22 @@ void GraphicsTab(DisplaySettings& s)
     Hint("The filter that scales the picture up to the window when Upscaling is on. NIS (NVIDIA Image Scaling, works on "
          "any GPU) sharpens while it scales (strength: Sharpening, else a light default); it covers up to 2x, larger "
          "steps use Lanczos.");
+    ImGui::SeparatorText("Effects");
+    int shadows = int(s.shadowQuality);
+    const char* const shadowNames[] = { "Low (console)", "Medium (up to 2x)", "High (internal resolution)" };
+    if (ImGui::Combo("Shadow quality", &shadows, shadowNames, 3))
+        s.shadowQuality = DisplaySettings::ShadowQuality(shadows);
+    Hint("Resolution of the sun and spotlight shadow map. Low is the console's 880x880 and the fastest; High follows the "
+         "internal resolution (sharpest shadow edges, the most GPU memory). Applies the next time the game starts.");
+    int bloom = int(s.bloom);
+    if (ImGui::SliderInt("Bloom", &bloom, 0, 200, bloom == 100 ? "%d%% (console)" : "%d%%"))
+        s.bloom = uint32_t(bloom);
+    Hint("The soft glow around lights and bright areas. 0% turns it off (a crisper picture), 100% is the console.");
+    ImGui::Checkbox("Depth of field", &s.depthOfField);
+    Hint("The background blur in cutscenes and close-ups. Off keeps everything sharp.");
+    ImGui::Checkbox("Atmospheric haze", &s.haze);
+    Hint("The fog and haze layer over distant scenery. Off gives clearer, darker distances and saves a full-screen pass.");
+    ImGui::TextDisabled("Level of detail and motion blur: decided by the game itself, not adjustable here.");
     const float scale = EffectiveScale(s);
     const uint32_t w = g_renderer->Width(), h = g_renderer->Height();
     const char* how = 720 * scale > h ? "filtered down" : 720 * scale < h ? (s.upscaling != DisplaySettings::UpOff ? "Lanczos upscale" : "bilinear") : "1:1";
@@ -395,6 +430,21 @@ void ControlsTab()
         snprintf(v, sizeof(v), "%.2f", sens);
         SaveSetting(ini, "Input", "MouseSensitivity", v), InputSettingsChanged();
     }
+    static const int kDpis[] = { 400, 800, 1000, 1200, 1600, 2400, 3200, 6400 };
+    char dpiLabel[32];
+    snprintf(dpiLabel, sizeof(dpiLabel), "%u", in.mouseDpi);
+    if (ImGui::BeginCombo("Mouse DPI", dpiLabel))
+    {
+        for (const int d : kDpis)
+        {
+            char v[16];
+            snprintf(v, sizeof(v), "%d", d);
+            if (ImGui::Selectable(v, uint32_t(d) == in.mouseDpi))
+                SaveSetting(ini, "Input", "MouseDPI", v), InputSettingsChanged();
+        }
+        ImGui::EndCombo();
+    }
+    Hint("Your mouse's DPI (see its software). Sensitivity then feels the same on any mouse. Other values: [Input] MouseDPI in the settings file.");
     bool invert = in.mouseInvertY;
     if (ImGui::Checkbox("Invert mouse Y", &invert))
         SaveSetting(ini, "Input", "MouseInvertY", invert ? "1" : "0"), InputSettingsChanged();

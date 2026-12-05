@@ -447,9 +447,9 @@ SCDA_IMPORT(XamInputGetState)
             {
                 int wx, wy;
                 MouseWindowed(dx, dy, wx, wy);
-                MouseToStick(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, rx, ry);
+                MouseToStick(wx, wy, mouse.EffectiveSensitivity(), mouse.mouseInvertY, rx, ry);
                 float ax, ay;
-                MouseToAxis(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, ax, ay);
+                MouseToAxis(wx, wy, mouse.EffectiveSensitivity(), mouse.mouseInvertY, ax, ay);
                 uint32_t lo, hi;
                 memcpy(&lo, &ax, 4);
                 memcpy(&hi, &ay, 4);
@@ -497,10 +497,10 @@ SCDA_IMPORT(XamInputGetState)
             int16_t rx = 0, ry = 0;
             int wx, wy;
             MouseWindowed(dx, dy, wx, wy);
-            MouseToStick(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, rx, ry);
+            MouseToStick(wx, wy, mouse.EffectiveSensitivity(), mouse.mouseInvertY, rx, ry);
             g.sThumbRX = rx, g.sThumbRY = ry;
             float ax, ay;
-            MouseToAxis(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, ax, ay);
+            MouseToAxis(wx, wy, mouse.EffectiveSensitivity(), mouse.mouseInvertY, ax, ay);
             uint32_t lo, hi;
             memcpy(&lo, &ax, 4);
             memcpy(&hi, &ay, 4);

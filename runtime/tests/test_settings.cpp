@@ -48,6 +48,11 @@ TEST(input_settings_parsed_and_defaulted)
     CHECK(bad.mouseSensitivity == 1.0f);
     CHECK(d.sdlGamepads && LoadInputSettings(Ini("[Input]\nPlayStationNative=1\n")).sdlGamepads);
     CHECK(!LoadInputSettings(Ini("[Input]\nPlayStationNative=0\n")).sdlGamepads);
+    // MouseDPI: sensitivity tuned at 800; 1600 DPI halves the counts' weight, junk keeps 800.
+    CHECK(d.mouseDpi == 800 && d.EffectiveSensitivity() == 1.0f);
+    InputSettings dpi = LoadInputSettings(Ini("[Input]\nMouseDPI=1600\nMouseSensitivity=2\n"));
+    CHECK(dpi.mouseDpi == 1600 && dpi.EffectiveSensitivity() == 1.0f);
+    CHECK(LoadInputSettings(Ini("[Input]\nMouseDPI=5\n")).mouseDpi == 800);
 }
 
 TEST(settings_post_processing_parsed)

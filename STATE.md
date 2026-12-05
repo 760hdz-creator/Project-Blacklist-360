@@ -10,10 +10,23 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
    (sources: out/shots515 = route_ab Scale 4 run on the fixed build, readme_settings.ini; out/readme32x replays).
    Homepage card (forge-infra 324153b, Playable + new image) deployed by the user (wrangler) and pushed.
 2. RAW MOUSE AIM (no PC-port deceleration): PARKED, see ~5 PM block (cap is past aTurn).
-2a. (user 2026-12-05 ~4 PM) RECOMP SETTINGS: mouse DPI setting; full PC graphics options for low-end PCs
-   (bloom, LOD, shadows quality/resolution, motion blur, DOF, AO, particles..., the usual bells and whistles).
+2a. DONE (~6 PM block): mouse DPI + Effects (shadows, bloom, DOF, haze). Not possible yet: LOD, motion blur (none
+   found), AO, dust (shares the HUD sprite shader).
 2b. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
 3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
+
+## 2026-12-05 ~6 PM: MOUSE DPI + GRAPHICS EFFECTS (F1 Graphics > Effects)
+- [Input] MouseDPI (default 800; sensitivity x 800 / DPI, InputSettings::EffectiveSensitivity), Controls tab combo.
+- [Display] Bloom=0..200 (bright pass ps ba78c0c5 output x pct, shader patch), DepthOfField (ps c4f316a8 returns its
+  sharp s4 input), Haze (skip ps ed91b45d: fog/haze layer), ShadowQuality=Low|Medium|High (TargetScale caps the
+  pitch-880 shadow map at 1x / 2x; read once at start). Bits travel in g_SharedPad (SharedConstants::ucpPad):
+  0-7 bloom %, 8 DOF off. Patched shaders cache as v32p2. Presets: Low = shadows Low + haze off.
+- Pass map (cap320 frame 3000 / cap323 4500): shadow map 880x880 draws ~1579-1735 + mask f32f81e4; deferred lights
+  1761-1883; sky 3c816d6d; haze ed91b45d (47% of pixels); luminance 1990-2012; bloom ba78c0c5 + 150x90 blurs
+  (a1a55d10, 97235ce9: skipping those changed nothing); tonemap 5ae7f71f (its b129 bloom term had no effect, b130 =
+  grain, off in both scenes); game FXAA 0e8aff4b; HUD sprites 95473a32 + vs 63d1825d (= the dust motes too: no
+  dust switch). No motion blur pass seen. LOD is the game's own (not exposed).
+- Verified: replay_check defaults 0.000% on all 5 scenes; scratch/fx_off.ini replays (out/fxoff323, fxoff325).
 
 ## 2026-12-05 ~5 PM: RAW MOUSE AIM - PARKED (time-boxed, not converged)
 - Path: pad poll sub_82522E38 -> sub_8288B650(r4 client, r5 key, f1 value) -> sub_827E4498 -> binding text
