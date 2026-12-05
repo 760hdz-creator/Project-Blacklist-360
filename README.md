@@ -216,7 +216,10 @@ default. QUIT GAME in the pause menu closes the game.
   instead of black bars), and a 60 fps cap (the console's is 30).
 - **HDR output** on displays with Windows "Use HDR" on: choose a paper-white level (default 200 nits) and a
   peak (default 1000 nits).
-- **Controls:** every action can be rebound to a key or mouse button, and controller buttons can be swapped or
+- **Controls:** keyboard and mouse default to the PC version's layout: WASD move, Shift sprint, C duck, Space
+  jump / climb, Q cover, Caps Lock walk / run, right mouse aim, left mouse shoot, R reload, E interact / melee,
+  middle mouse gadget, Alt mark, Ctrl execute, F goggles, Z decoy, U fire mode, 1 / 2 / 3 weapons, wheel rolls
+  weapons. Every action can be rebound to a key or mouse button, and controller buttons can be swapped or
   turned off.
 - **Button prompts for your controller:** Xbox, PlayStation (the game's own PlayStation icons, read from your
   disc files), or keyboard and mouse (showing the keys you bound). Auto switches to the device you used last;
@@ -249,6 +252,8 @@ default. QUIT GAME in the pause menu closes the game.
   sensitivity now counts per frame, so the same setting turns faster than before.
 - **Launcher.** SKIP LAUNCHER is now a button in the top bar. A new README button shows the setup steps inside
   the launcher, with links to this page.
+- **PC keyboard and mouse layout** by default (see PC features). The RECOMP SETTINGS page is navigated like the
+  game's menus: up / down picks a category, A opens it, B goes back (LB / RB still switch categories).
 - **Frame rate and display.** Frame rate caps of 120, 144, 240 and Unlimited (experimental), a choice of
   graphics card and monitor (F1 > Display and the launcher). In a window, Ctrl+Alt frees the mouse.
 - **Pause menu.** New RECOMP SETTINGS item (missions: after SETTINGS; Paladin: in place of GO TO UPLAY) opens

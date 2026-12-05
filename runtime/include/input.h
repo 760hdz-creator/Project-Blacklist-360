@@ -14,7 +14,9 @@ void StoreInputState(uint32_t addr, uint32_t packet, const XINPUT_GAMEPAD& g);
 // Keyboard/mouse -> gamepad through the [Keyboard] bindings (keybinds.h): bound keys press their pad
 // control, Move*/Look* keys deflect the sticks fully (Walk held: the left stick at ~40 %). wheelUp/wheelDown =
 // a wheel notch is being held this poll.
-XINPUT_GAMEPAD KeyboardGamepad(bool (*down)(int vk), const KeyBindings& keys, bool wheelUp = false, bool wheelDown = false);
+// walkOn: the Walk toggle's state (null: Walk works while held).
+XINPUT_GAMEPAD KeyboardGamepad(bool (*down)(int vk), const KeyBindings& keys, bool wheelUp = false, bool wheelDown = false,
+                               const bool* walkOn = nullptr);
 
 // Mouse look. The window thread adds raw motion and wheel notches; each XamInputGetState poll
 // takes them (MouseTake zeroes the totals); MouseWindow keeps the last 1/30 s and that sum becomes the right stick: full

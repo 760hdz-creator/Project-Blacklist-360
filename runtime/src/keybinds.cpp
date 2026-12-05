@@ -1,7 +1,9 @@
-// Keyboard/mouse bindings (keybinds.h). Defaults follow Blacklist's single-player controller map (pause menu >
-// SETTINGS > CONTROLS > CONTROLLER MAP): A use / cover-to-cover (hold: sprint), B cover, X hand to hand (hold:
-// human shield), Y execute, LT aim, RT shoot, LB gadget, RB mark (hold: unmark all), L3 crouch, R3 reload,
-// d-pad up goggles, left special weapon, down alternate weapon / fire mode, right pistol, Back attract, Start pause.
+// Keyboard/mouse bindings (keybinds.h). Defaults follow the PC version's keyboard and mouse layout, mapped onto
+// Blacklist's single-player controller map (pause menu > SETTINGS > CONTROLS > CONTROLLER MAP): A use / cover to
+// cover / climb (hold: sprint), B cover, X hand to hand / interact, Y execute, LT aim, RT shoot, LB gadget,
+// RB mark, L3 crouch, R3 reload, d-pad up goggles / vision mode, left special weapon, down alternate weapon /
+// fire mode, right pistol, Back attract (decoy), Start pause. PC keys with no controller button (B knock down /
+// stab, gadgets 1-8 on 4..-, Tab equipment, T/Y/V chat) are not bound.
 #include <windows.h>
 #include <keybinds.h>
 #include <settings.h>
@@ -109,21 +111,21 @@ KeyBindings DefaultKeyBindings()
 {
     KeyBindings b;
     auto set = [&](Control c, std::initializer_list<int> keys) { b[c] = keys; };
-    set(Control::A, { 'E', VK_LSHIFT, VK_RETURN }); // use; Shift held = sprint (hold A)
-    set(Control::B, { VK_SPACE, VK_BACK });         // cover; menus: back
-    set(Control::X, { 'F' });                       // hand to hand (hold: human shield)
-    set(Control::Y, { 'Q' });                       // execute
-    set(Control::LB, { 'G', VK_MBUTTON });          // use gadget
-    set(Control::RB, { 'Z' });                      // mark / unmark
-    set(Control::LT, { VK_RBUTTON });               // aim down sight
+    set(Control::A, { VK_SPACE, VK_LSHIFT, VK_RETURN }); // jump / climb / use; Shift held = sprint (hold A)
+    set(Control::B, { 'Q', VK_BACK });              // hide behind cover; menus: back
+    set(Control::X, { 'E' });                       // interact / melee (hand to hand)
+    set(Control::Y, { VK_LCONTROL });               // eliminate the marked targets (execute)
+    set(Control::LB, { VK_MBUTTON });               // use the selected gadget
+    set(Control::RB, { VK_LMENU });                 // lock on target (mark)
+    set(Control::LT, { VK_RBUTTON });               // aim
     set(Control::RT, { VK_LBUTTON });               // shoot
-    set(Control::LS, { 'C', VK_LCONTROL });         // crouch
+    set(Control::LS, { 'C' });                      // duck (crouch)
     set(Control::RS, { 'R' });                      // reload
-    set(Control::Back, { 'V' });                    // attract
+    set(Control::Back, { 'Z' });                    // decoy (attract)
     set(Control::Start, { VK_ESCAPE });             // pause menu
-    set(Control::DpadUp, { 'T', VK_UP });           // goggles
-    set(Control::DpadDown, { '2', VK_DOWN, kWheelDown }); // alternate weapon / fire mode
-    set(Control::DpadLeft, { '3', VK_LEFT, kWheelUp });   // special weapon
+    set(Control::DpadUp, { 'F', 'X', VK_UP });      // goggles / vision mode
+    set(Control::DpadDown, { 'U', '2', VK_DOWN, kWheelDown }); // fire mode / secondary weapon; wheel rolls weapons
+    set(Control::DpadLeft, { '3', VK_LEFT, kWheelUp });        // special weapon
     set(Control::DpadRight, { '1', VK_RIGHT });     // pistol
     set(Control::MoveUp, { 'W' });
     set(Control::MoveDown, { 'S' });
@@ -133,7 +135,7 @@ KeyBindings DefaultKeyBindings()
     set(Control::LookDown, { 'K' });
     set(Control::LookLeft, { 'J' });
     set(Control::LookRight, { 'L' });
-    set(Control::Walk, { VK_LMENU });
+    set(Control::Walk, { VK_CAPITAL });             // toggle walk / run
     return b;
 }
 

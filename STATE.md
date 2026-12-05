@@ -5,6 +5,16 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-05 ~3:30 PM: PC KEY LAYOUT, SETTINGS PAGE NAV (user confirmed DLC + Uplay gear work in game)
+- keybinds.cpp defaults = PC version table (user screenshot): Space/Shift/Enter A, Q B, E X, LCtrl Y, MMB LB,
+  LAlt RB, RMB LT, LMB RT, C L3, R R3, Z Back, F/X d-up, U/2/wheel-down d-down, 3/wheel-up d-left, 1 d-right,
+  Caps Lock Walk (now a TOGGLE in XamInputGetState, KeyboardGamepad walkOn). Unbound PC keys: B, 4..-, Tab, T/Y/V.
+  Note: Ctrl+Alt (free the mouse) also presses Y + RB in game.
+- overlay.cpp PageMenu: list mode (up/down d-pad, LS, arrows, W/S; A/Enter/right opens) vs panel mode (ImGui
+  nav; B/Backspace back to list; B in list closes). Panel child NoNavInputs in list mode. Rendered boot513
+  (prompts OK); pad navigation NOT testable in scripted runs (no pad fed to the overlay).
+- User: mouse works only in the recomp menu, not the game menus (expected, native menu mouse not built yet).
+
 ## 2026-12-05 ~2:30 PM: DLC PACKAGES UNLOCKED (online_unlocks.cpp)
 - Unlock ids 2000..2029 (Xbox Live pre-order / DLC packages, names via scratch/unlock_names.py sub_829CE818) forced
   on like the Uplay ids: getter 1, all stored in the svc+1124 map at the first getter call, setter forced to 1.

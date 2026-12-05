@@ -32,7 +32,7 @@ void StoreInputState(uint32_t addr, uint32_t packet, const XINPUT_GAMEPAD& g)
     GuestStore16(addr + 14, uint16_t(g.sThumbRY));
 }
 
-XINPUT_GAMEPAD KeyboardGamepad(bool (*down)(int vk), const KeyBindings& keys, bool wheelUp, bool wheelDown)
+XINPUT_GAMEPAD KeyboardGamepad(bool (*down)(int vk), const KeyBindings& keys, bool wheelUp, bool wheelDown, const bool* walkOn)
 {
     auto held = [&](Control c)
     {
@@ -54,7 +54,7 @@ XINPUT_GAMEPAD KeyboardGamepad(bool (*down)(int vk), const KeyBindings& keys, bo
         if (held(b.control))
             g.wButtons |= b.button;
     // Walk: the left stick at ~40 % (movement speed follows the stick).
-    const int full = held(Control::Walk) ? 13000 : 32767;
+    const int full = (walkOn ? *walkOn : held(Control::Walk)) ? 13000 : 32767;
     auto axis = [&](Control neg, Control pos, int scale) { return int16_t((held(pos) ? scale : 0) - (held(neg) ? scale : 0)); };
     g.sThumbLX = axis(Control::MoveLeft, Control::MoveRight, full);
     g.sThumbLY = axis(Control::MoveDown, Control::MoveUp, full);
@@ -401,7 +401,15 @@ SCDA_IMPORT(XamInputGetState)
             wheelUpHold = 3;
         else if (wheel < 0)
             wheelDownHold = 3;
-        XINPUT_GAMEPAD k = KeyboardGamepad(KeyDown, CurrentKeyBindings(), wheelUpHold > 0, wheelDownHold > 0);
+        // Walk is a toggle like the PC version's Caps Lock: each press switches walking on or off.
+        static bool walkOn = false, walkWasDown = false;
+        bool walkDown = false;
+        for (const int key : CurrentKeyBindings()[Control::Walk])
+            walkDown |= key != kWheelUp && key != kWheelDown && KeyDown(key);
+        if (walkDown && !walkWasDown)
+            walkOn = !walkOn;
+        walkWasDown = walkDown;
+        XINPUT_GAMEPAD k = KeyboardGamepad(KeyDown, CurrentKeyBindings(), wheelUpHold > 0, wheelDownHold > 0, &walkOn);
         wheelUpHold -= wheelUpHold > 0;
         wheelDownHold -= wheelDownHold > 0;
         keyboardActive = k.wButtons || k.bLeftTrigger || k.bRightTrigger || k.sThumbLX || k.sThumbLY || k.sThumbRX || k.sThumbRY ||

@@ -405,7 +405,7 @@ void ControlsTab()
     ImGui::PopStyleColor();
     static const ControlRow kKeyRows[] = {
         { Control::MoveUp, "Move forward" }, { Control::MoveDown, "Move back" }, { Control::MoveLeft, "Move left" },
-        { Control::MoveRight, "Move right" }, { Control::Walk, "Walk (hold)" },
+        { Control::MoveRight, "Move right" }, { Control::Walk, "Walk (toggle)" },
         { Control::LookUp, "Look up" }, { Control::LookDown, "Look down" }, { Control::LookLeft, "Look left" },
         { Control::LookRight, "Look right" },
     };
@@ -872,9 +872,34 @@ void PageMenu()
     }
     dl->AddText(ImVec2(left, y), white, "GAME PAUSED");
     y += ImGui::GetFontSize() * 1.9f;
-    // Category rows (mouse: click; pad/keyboard: LB/RB, Q/E): the game's pause list look.
+    // Category rows, the game's pause list look. Two levels like the game's menus: in the list, up/down (d-pad,
+    // left stick, arrows, W/S) picks a category and A / Enter / right opens it; in the settings panel the
+    // d-pad moves between settings and B / Backspace goes back to the list. Mouse: click a row or a setting.
+    // LB/RB and Q/E still switch categories directly.
     static const char* const kNames[kTabs] = { "DISPLAY", "GRAPHICS", "CONTROLS", "AUDIO", "ACHIEVEMENTS", "UPDATE" };
     static int current = 0;
+    static bool inPanel = false;
+    if (ImGui::IsWindowAppearing())
+        inPanel = false;
+    const bool idle = g_capture.load() < 0 && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+    auto pressed = [](std::initializer_list<ImGuiKey> keys, bool repeat)
+    {
+        for (ImGuiKey k : keys)
+            if (ImGui::IsKeyPressed(k, repeat))
+                return true;
+        return false;
+    };
+    bool enterPanel = false;
+    if (!inPanel && idle)
+    {
+        if (pressed({ ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow, ImGuiKey_W }, true))
+            g_tabStep = -1;
+        else if (pressed({ ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow, ImGuiKey_S }, true))
+            g_tabStep = 1;
+        else if ((g_padArmed && pressed({ ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight }, false)) ||
+                 pressed({ ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_RightArrow, ImGuiKey_D }, false))
+            enterPanel = true;
+    }
     if (g_capture.load() < 0 && ImGui::IsKeyPressed(ImGuiKey_Q, false))
         g_tabStep = -1;
     if (g_capture.load() < 0 && ImGui::IsKeyPressed(ImGuiKey_E, false))
@@ -894,13 +919,13 @@ void PageMenu()
         ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
         ImGui::PushID(i);
         if (ImGui::InvisibleButton("row", ImVec2(b.x - a.x, b.y - a.y)))
-            next = i;
+            next = i, inPanel = false;
         const bool hovered = ImGui::IsItemHovered();
         ImGui::PopID();
         ImGui::PopItemFlag();
         if (i == current)
         {
-            dl->AddRectFilled(a, b, Rgb(46, 72, 82, 220));
+            dl->AddRectFilled(a, b, inPanel ? Rgb(30, 48, 56, 220) : Rgb(46, 72, 82, 220));
             dl->AddRectFilled(a, ImVec2(a.x + 3.0f, b.y), mint);
         }
         else
@@ -924,9 +949,16 @@ void PageMenu()
     ImGui::TextUnformatted(kNames[current]);
     ImGui::PopStyleColor();
     ImGui::SetCursorScreenPos(ImVec2(pa.x + em, ImGui::GetCursorScreenPos().y + em * 0.3f));
-    if (switched || ImGui::IsWindowAppearing())
+    if (enterPanel)
+        inPanel = true;
+    if (enterPanel || switched || ImGui::IsWindowAppearing())
         ImGui::SetNextWindowFocus();
-    ImGui::BeginChild("page body", ImVec2(pb.x - pa.x - 2 * em, pb.y - ImGui::GetCursorScreenPos().y - em * 0.8f), ImGuiChildFlags_NavFlattened);
+    // In the list the panel takes no pad/keyboard navigation (the d-pad moves the list); the mouse still works,
+    // and a click inside the panel moves the focus there.
+    ImGui::BeginChild("page body", ImVec2(pb.x - pa.x - 2 * em, pb.y - ImGui::GetCursorScreenPos().y - em * 0.8f),
+                      inPanel ? ImGuiChildFlags_NavFlattened : ImGuiChildFlags_None, inPanel ? 0 : ImGuiWindowFlags_NoNavInputs);
+    if (!inPanel && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        inPanel = true;
     const DisplaySettings before = g_settings;
     ImGui::PushItemWidth(-em * 15.0f);
     ImGui::PushTextWrapPos(0.0f);
@@ -948,14 +980,26 @@ void PageMenu()
     const PromptStyle style = CurrentPromptStyle();
     const bool kb = style == PromptStyle::Keyboard, ps = style == PromptStyle::PS4 || style == PromptStyle::PS5;
     char prompts[160];
-    snprintf(prompts, sizeof(prompts), "%s  CATEGORY        %s  BACK        CHANGES SAVE AT ONCE", kb ? "Q / E" : ps ? "L1 / R1" : "LB / RB",
-             kb ? "ESC" : ps ? "CIRCLE" : "B");
+    if (inPanel)
+        snprintf(prompts, sizeof(prompts), "%s  CATEGORIES        CHANGES SAVE AT ONCE", kb ? "BACKSPACE" : ps ? "CIRCLE" : "B");
+    else
+        snprintf(prompts, sizeof(prompts), "%s  CATEGORY        %s  OPEN        %s  BACK", kb ? "UP / DOWN" : "D-PAD",
+                 kb ? "ENTER" : ps ? "CROSS" : "A", kb ? "ESC" : ps ? "CIRCLE" : "B");
     const float tw = ImGui::CalcTextSize(prompts).x;
     dl->AddText(ImVec2(o.x + (w - tw) * 0.5f, o.y + h * 0.95f - em * 0.5f), white, prompts);
-    // B / Circle backs out to the pause menu, unless it is closing a popup or ending an edit.
-    if (g_padArmed && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) && !ImGui::IsAnyItemActive() &&
-        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && g_capture.load() < 0)
-        PostMessageW(g_hwnd, kOverlayToggleMessage, 0, 0);
+    // B / Circle / Backspace: from the panel back to the list; from the list back to the pause menu. Not while
+    // a popup closes, an edit ends or a key is being captured.
+    const bool back = (g_padArmed && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false);
+    if (back && idle && !enterPanel)
+    {
+        if (inPanel)
+        {
+            inPanel = false;
+            ImGui::SetWindowFocus(nullptr);
+        }
+        else if (!ImGui::IsKeyPressed(ImGuiKey_Backspace, false))
+            PostMessageW(g_hwnd, kOverlayToggleMessage, 0, 0);
+    }
     if (g_pageBody)
         ImGui::PopFont();
     ImGui::End();
