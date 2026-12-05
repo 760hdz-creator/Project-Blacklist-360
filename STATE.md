@@ -16,7 +16,7 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   ~750 MB per capture at Scale 4 (host 614 MB, physical 82, capture 50), replay ~7 s. Old captures (no
   host.bin, raw physical.bin) still load, with the warm-up caveat.
 - Captures (scratch, git-ignored): cap317/318 (m1, v1), cap319 (loadout 30 frames, v1), cap320 (m1 3000, v2),
-  cap321 (loadout 49500 v2, user_settings30_s1.ini), cap322-324 (S_CHE / S_BLO / S_NOU 4500, v2).
+  cap321 (loadout 49500 v2, user_settings30_s1.ini), cap322-324 (S_CHE / S_BLO / S_NOU 4500, v2). All 5 v2 scenes replay exact (0.000%, noise 0); replay_scenes.txt uses them.
 - tools/replay_check.py baseline|check: regression diff over tools/replay_scenes.txt.
 - tools/shader_probe.py --cap C --frame F --draw D --pixel X,Y: every register write of the draw's pixel
   shader at that pixel (instrumented SCDA_HLSL_OVERRIDE + SCDA_PROBE UAV u6), ~35 s. Pick draws that COVER
