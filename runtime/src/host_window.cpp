@@ -14,6 +14,7 @@
 #include <gpu/draw_state.h>
 #include <gpu/frame_capture.h>
 #include <gpu/shader_compiler.h>
+#include <display_devices.h>
 #include <host_window.h>
 #include <input.h>
 #include <overlay.h>
@@ -105,9 +106,26 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             HoldCursor(hwnd, true);
         return 0;
     case WM_ACTIVATE:
+        // Activated by a click: it may be on the title bar (a window drag), so the cursor is taken by the
+        // first click inside the game instead (WM_LBUTTONDOWN).
         if (g_mouseLook)
-            HoldCursor(hwnd, LOWORD(wp) != WA_INACTIVE && !OverlayOpen());
+            HoldCursor(hwnd, LOWORD(wp) == WA_ACTIVE && !OverlayOpen());
         break; // DefWindowProc gives the window keyboard focus
+    case WM_LBUTTONDOWN:
+        if (g_mouseLook && !g_cursorHeld && !OverlayOpen() && GetForegroundWindow() == hwnd)
+            HoldCursor(hwnd, true);
+        break;
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+        // Ctrl+Alt frees the cursor (move the window, use another program); a click in the game takes it back.
+        // Not Alt alone: left Alt is the Walk key.
+        if (g_cursorHeld && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_MENU) & 0x8000))
+            HoldCursor(hwnd, false);
+        break;
+    case WM_ENTERSIZEMOVE: // dragging or resizing the window
+        if (g_cursorHeld)
+            HoldCursor(hwnd, false);
+        break;
     case WM_INPUT:
     {
         RAWINPUT raw;
@@ -140,8 +158,17 @@ static void WindowThread(DisplaySettings s)
     RegisterClassExW(&wc);
 
     DWORD style = s.mode == DisplaySettings::Windowed ? WS_OVERLAPPEDWINDOW : WS_POPUP;
-    RECT work{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    // [Display] Monitor (the primary when unset or unplugged): windowed opens centred in its work area,
+    // borderless / fullscreen cover it.
+    const MonitorEntry monitor = PickMonitor(s.monitor);
+    RECT work = monitor.work, screen = monitor.rect;
+    if (work.right <= work.left)
+    {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        screen = { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+    }
+    RuntimeLog("[window] monitor %s %ldx%ld at %ld,%ld\n", monitor.device.empty() ? "(default)" : monitor.device.c_str(),
+        screen.right - screen.left, screen.bottom - screen.top, screen.left, screen.top);
     RECT frame{ 0, 0, 0, 0 };
     AdjustWindowRect(&frame, style, FALSE);
     auto [cw, ch] = WindowClientSize(uint32_t(work.right - work.left - (frame.right - frame.left)),
@@ -152,14 +179,24 @@ static void WindowThread(DisplaySettings s)
         if (unsigned w = 0, h = 0; sscanf(ws, "%ux%u", &w, &h) == 2 && w >= 320 && h >= 180)
             cw = w, ch = h;
     RECT r{ 0, 0, LONG(cw), LONG(ch) };
-    int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
+    int x, y;
     if (s.mode != DisplaySettings::Windowed)
     {
-        r = { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
-        x = y = 0;
+        r = { 0, 0, screen.right - screen.left, screen.bottom - screen.top };
+        x = screen.left;
+        y = screen.top;
     }
     else
+    {
         AdjustWindowRect(&r, style, FALSE);
+        x = work.left + std::max(0L, ((work.right - work.left) - (r.right - r.left)) / 2);
+        y = work.top + std::max(0L, ((work.bottom - work.top) - (r.bottom - r.top)) / 2);
+    }
+    // A launcher that sets the start position (STARTF_USEPOSITION: the test runner's second monitor) wins.
+    STARTUPINFOW si{ sizeof(si) };
+    GetStartupInfoW(&si);
+    if (s.mode == DisplaySettings::Windowed && (si.dwFlags & STARTF_USEPOSITION))
+        x = y = CW_USEDEFAULT;
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Splinter Cell: Blacklist Recomp", style, x, y,
         r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     ShowWindow(hwnd, SW_SHOW);
@@ -190,6 +227,7 @@ static void RenderThread(DisplaySettings s)
     RECT rc;
     GetClientRect(hwnd, &rc);
     D3D11Renderer renderer;
+    renderer.SetGpuPreference(s.gpu);
     if (!renderer.Init(hwnd, rc.right, rc.bottom, s.vsync, UpscalingScale(s.upscaling, uint32_t(rc.bottom), s.scale), s.anisotropy))
     {
         RuntimeLog("[window] no Direct3D 11 device\n");

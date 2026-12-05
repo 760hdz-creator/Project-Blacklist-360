@@ -15,6 +15,7 @@
 #include <vector>
 #include <wrl/client.h>
 #include <dxgi1_6.h>
+#include <display_devices.h>
 #include <gpu/d3d11_renderer.h>
 #include <gpu/frame_capture.h>
 #include <gpu/draw_state.h>
@@ -732,11 +733,15 @@ bool D3D11Renderer::Init(HWND hwnd, uint32_t width, uint32_t height, bool vsync,
     D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
     // SCDA_D3D_DEBUG=1: debug layer; its messages go to the runtime log after each frame.
     UINT flags = getenv("SCDA_D3D_DEBUG") ? D3D11_CREATE_DEVICE_DEBUG : 0;
-    // The high-performance GPU by name, not Windows' default adapter (an integrated GPU on some PCs with two).
-    // Falls back to the default adapter when DXGI 1.6 is missing or creation on it fails.
+    // [Display] GPU (SetGpuPreference) by name, else the high-performance GPU, not Windows' default adapter (an
+    // integrated GPU on some PCs with two). Falls back to the default adapter when none matches or creation fails.
     ComPtr<IDXGIAdapter1> adapter;
-    if (ComPtr<IDXGIFactory6> factory; SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
-        factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter));
+    adapter.Attach(FindGpu(m_gpuName));
+    if (!adapter && !m_gpuName.empty())
+    {
+        RuntimeLog("[d3d11] GPU \"%s\" not found: using the fastest\n", m_gpuName.c_str());
+        adapter.Attach(FindGpu(""));
+    }
     auto create = [&](UINT createFlags)
     {
         HRESULT r = E_FAIL;

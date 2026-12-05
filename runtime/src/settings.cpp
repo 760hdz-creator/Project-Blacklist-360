@@ -117,6 +117,10 @@ DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini)
         }
         else if (key == "ultrawide")
             s.ultrawide = Truthy(value);
+        else if (key == "gpu")
+            s.gpu = value == "auto" ? "" : value;
+        else if (key == "monitor")
+            s.monitor = value == "auto" || value == "primary" ? "" : value;
         else if (key == "fov")
         {
             int v = atoi(value.c_str());

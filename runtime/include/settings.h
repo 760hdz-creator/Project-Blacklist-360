@@ -40,6 +40,11 @@ struct DisplaySettings
     bool hdr = false;
     uint32_t hdrPeakNits = 1000;      // [Display] HDRPeak=100..10000
     uint32_t hdrPaperWhiteNits = 200; // [Display] HDRPaperWhite=80..500
+    // [Display] GPU=<adapter name> (display_devices.h ListGpus; empty = the fastest GPU). Applies on the next start.
+    std::string gpu;
+    // [Display] Monitor=<device name, e.g. \\.\DISPLAY2> (empty = the primary): where the window opens (centred when windowed;
+    // borderless / fullscreen cover it). Applies on the next start.
+    std::string monitor;
 };
 
 // Internal resolution scales: 1280x720, 1920x1080, 2560x1440, 3840x2160, 5120x2880.

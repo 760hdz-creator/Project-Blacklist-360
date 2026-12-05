@@ -37,6 +37,8 @@ public:
     ~D3D11Renderer() override;
     // scale: internal resolution factor (settings.ini [Display] Scale: kScales, 1 / 1.5 / 2 / 3 / 4) for EDRAM targets and resolves;
     // anisotropy: minimum for linear-filtered textures ([Display] Anisotropy, 1-16).
+    // [Display] GPU name for the next Init (empty = the fastest GPU).
+    void SetGpuPreference(const std::string& name) { m_gpuName = name; }
     bool Init(HWND hwnd, uint32_t width, uint32_t height, bool vsync, float scale = 1, uint32_t anisotropy = 1);
     void Present(const Frame& frame) override;
     void Resize(uint32_t width, uint32_t height);
@@ -149,6 +151,7 @@ private:
     void Dump(const std::string& path, ID3D11Texture2D* source, bool ramp = false);
     HWND m_hwnd = nullptr;
     uint32_t m_width = 0, m_height = 0;
+    std::string m_gpuName;
     ID3D11Device* m_device = nullptr;
     ID3D11DeviceContext* m_context = nullptr;
     IDXGISwapChain* m_swapChain = nullptr;

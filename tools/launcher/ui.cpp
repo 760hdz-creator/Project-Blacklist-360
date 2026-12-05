@@ -29,6 +29,7 @@
 #include "backends/imgui_impl_dx11.h"
 #include "backends/imgui_impl_win32.h"
 #include "core.h"
+#include "../../runtime/include/display_devices.h"
 #include "resource.h"
 #include "ui.h"
 
@@ -731,14 +732,14 @@ void DrawInstallPanel()
 
 // Settings panels: the game's settings.ini ([Display], [Input]); the game reads them at start.
 struct Choice { const char* label; const char* value; };
-void SettingCombo(const char* label, const char* help, const char* sec, const char* key, const char* def, std::initializer_list<Choice> choices)
+void SettingCombo(const char* label, const char* help, const char* sec, const char* key, const char* def, const std::vector<Choice>& choices)
 {
     const std::wstring ini = core::SettingsIni();
     std::string cur = IniGet(ini, sec, key, def);
     for (auto& c : cur)
         c = char(tolower((unsigned char)c));
     int idx = 0, i = 0;
-    std::vector<Choice> list(choices);
+    const std::vector<Choice>& list = choices;
     for (auto& c : list)
     {
         std::string v = c.value;
@@ -774,6 +775,24 @@ void DrawVideoPanel()
     PanelHeader("RENDERER & VIDEO", "WRITTEN TO %LOCALAPPDATA%\\BLACKLISTRECOMP\\SETTINGS.INI // ALSO IN-GAME: F1");
     SettingCombo("Window", "Borderless fills the screen at its own resolution.", "Display", "Mode", "windowed",
                  { { "Windowed", "windowed" }, { "Borderless", "borderless" }, { "Fullscreen", "fullscreen" } });
+    // Graphics card and monitor: listed once per launcher run (labels kept alive for the Choice pointers).
+    static std::vector<std::string> gpuNames, monitorLabels, monitorDevices;
+    static std::vector<Choice> gpuChoices, monitorChoices;
+    if (gpuChoices.empty())
+    {
+        for (const GpuInfo& g : ListGpus())
+            gpuNames.push_back(g.name);
+        for (const MonitorEntry& m : ListMonitors())
+            monitorLabels.push_back(MonitorLabel(m)), monitorDevices.push_back(m.device);
+        gpuChoices.push_back({ "Auto (fastest)", "Auto" });
+        for (const std::string& n : gpuNames)
+            gpuChoices.push_back({ n.c_str(), n.c_str() });
+        monitorChoices.push_back({ "Primary", "Primary" });
+        for (size_t i = 0; i < monitorLabels.size(); i++)
+            monitorChoices.push_back({ monitorLabels[i].c_str(), monitorDevices[i].c_str() });
+    }
+    SettingCombo("Graphics card", "The card that renders the game. Auto picks the fastest.", "Display", "GPU", "Auto", gpuChoices);
+    SettingCombo("Monitor", "Windowed opens centred on it; borderless and fullscreen cover it.", "Display", "Monitor", "Primary", monitorChoices);
     SettingCombo("Resolution", "1280x720 times this. Higher is sharper and needs a faster graphics card.", "Display", "Scale", "1",
                  { { "1x (720p)", "1" }, { "1.5x (1080p)", "1.5" }, { "2x (1440p)", "2" }, { "3x (2160p)", "3" }, { "4x (2880p)", "4" } });
     SettingCombo("Frame rate", "Same game speed at every cap. 30 is the Xbox's own. Above 60 is experimental: physics may misbehave.",

@@ -1,3 +1,4 @@
+#include <display_devices.h>
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
@@ -131,6 +132,10 @@ void Save(const DisplaySettings& before, const DisplaySettings& after)
         save("HDRPeak", std::to_string(after.hdrPeakNits));
     if (before.hdrPaperWhiteNits != after.hdrPaperWhiteNits)
         save("HDRPaperWhite", std::to_string(after.hdrPaperWhiteNits));
+    if (before.gpu != after.gpu)
+        save("GPU", after.gpu.empty() ? "Auto" : after.gpu);
+    if (before.monitor != after.monitor)
+        save("Monitor", after.monitor.empty() ? "Primary" : after.monitor);
 }
 
 std::string Resolution(float scale) { return std::to_string(uint32_t(1280 * scale)) + "x" + std::to_string(uint32_t(720 * scale)); }
@@ -154,6 +159,45 @@ void DisplayTab(DisplaySettings& s)
     if (ImGui::Combo("Window mode", &mode, kModeNames, 3))
         s.mode = DisplaySettings::Mode(mode);
     Hint("Applies the next time the game starts.");
+    // GPU and monitor: listed once (devices rarely change while playing); both apply on the next start.
+    static const std::vector<GpuInfo> gpus = ListGpus();
+    static const std::vector<MonitorEntry> monitors = ListMonitors();
+    {
+        std::string current = "Auto (fastest)";
+        for (const GpuInfo& g : gpus)
+            if (SameDeviceName(g.name, s.gpu))
+                current = g.name;
+        if (ImGui::BeginCombo("Graphics card", current.c_str()))
+        {
+            if (ImGui::Selectable("Auto (fastest)", s.gpu.empty()))
+                s.gpu.clear();
+            for (const GpuInfo& g : gpus)
+            {
+                const std::string label = g.name + " (" + std::to_string(g.videoMB / 1024) + " GB)";
+                if (ImGui::Selectable(label.c_str(), SameDeviceName(g.name, s.gpu)))
+                    s.gpu = g.name;
+            }
+            ImGui::EndCombo();
+        }
+        Hint("The graphics card that renders the game. Auto picks the fastest one. Applies the next time the game starts.");
+    }
+    {
+        std::string current = "Primary";
+        for (const MonitorEntry& m : monitors)
+            if (SameDeviceName(m.device, s.monitor))
+                current = MonitorLabel(m);
+        if (ImGui::BeginCombo("Monitor", current.c_str()))
+        {
+            if (ImGui::Selectable("Primary", s.monitor.empty()))
+                s.monitor.clear();
+            for (const MonitorEntry& m : monitors)
+                if (ImGui::Selectable(MonitorLabel(m).c_str(), SameDeviceName(m.device, s.monitor)))
+                    s.monitor = m.device;
+            ImGui::EndCombo();
+        }
+        Hint("Where the game opens: windowed is centred on it, borderless and fullscreen cover it. Best on a monitor "
+             "plugged into the graphics card above. Applies the next time the game starts.");
+    }
     ImGui::Checkbox("VSync", &s.vsync);
     ImGui::BeginDisabled(s.upscaling != DisplaySettings::UpOff);
     int scale = ScaleIndex(s.scale);
@@ -694,7 +738,7 @@ void Menu()
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(std::min(em * 40.0f, vp->WorkSize.x * 0.95f), std::min(em * 30.0f, vp->WorkSize.y * 0.9f)), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(std::min(em * 56.0f, vp->WorkSize.x * 0.95f), std::min(em * 40.0f, vp->WorkSize.y * 0.92f)), ImGuiCond_Always);
     if (ImGui::Begin("Extra Settings - Splinter Cell: Blacklist Recomp", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse))
     {
         const DisplaySettings before = g_settings;
@@ -708,7 +752,7 @@ void Menu()
             g_openTab = (current + g_tabStep + kTabs) % kTabs;
         g_tabStep = 0;
         // Widgets leave room for the longest label and its (?) on the right.
-        ImGui::PushItemWidth(-em * 15.0f);
+        ImGui::PushItemWidth(-em * 19.0f);
         if (ImGui::BeginTabBar("tabs"))
         {
             auto tab = [](int i) { return g_openTab == i ? ImGuiTabItemFlags_SetSelected : 0; };
