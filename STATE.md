@@ -27,10 +27,18 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
     dynamicflash.umd (168 MB), UMDs/menu.umd/.ass, Blacklist.umd. Movies are packed some other way (LZX?) -
     unknown whether they keep mouse handlers. CaptureMouse 0x820819EC is only an engine ini key.
   * Blacklist.umd keeps the PC input config (eActionInputType_MouseAndKeyboard, ePlatform_PC actions).
-  * Next: find how GFx movies load (hook the file read of a .gfx name, dump the bytes) and check for mouse
-    handlers; if present feed GFx HandleEvent(MouseEvent). Else per-screen: menu item add sub_83381508,
-    focus/activate sub_83423E78 -> sub_8341BF70; item rects needed (from UI draws?). Cursor: own art in
-    the overlay, not the PC port file.
+  * 2026-12-05 ~2:45 PM: guest dump at the title menu (SCDA_DUMP_GUEST=_run/guest_menu.bin,1500, newgame +
+    route_menu.txt; new tools/guest_dump.py find/save): loaded movies hold textField / ExternalInterface strings but
+    NO ActionScript mouse handlers (onRollOver/onPress hits are only the PC input ini + the GFx AS2 VM name
+    table at 823E24A0..) and no gotoAndStop/_visible: menus are driven natively. Feeding GFx mouse events would
+    do nothing -> hover + click must be native.
+  * GFx loader: sub_83CA8250 reads the SWF header ("SWF File version"), sub_83CA71E8 "GFX file format expected",
+    FLASHMENU 0x8226CFA0 in sub_8334F8A0, ..\datalash\gfx\ path in sub_83373AC8.
+  * Next (native plan): (1) find each list menu's item objects + focused index (sub_83381508 adds items,
+    sub_83423E78 activates the focused one) and the GFx calls that place items (Invoke/SetVariable/
+    SetDisplayInfo) to get item rects in movie space -> screen; (2) mouse over rect -> set focus (same path
+    as d-pad), click -> activate (A), right click -> B, wheel -> scroll; (3) cursor drawn in the overlay
+    (own art, PC-port style) while a menu is up, hidden in gameplay. Start with title + pause menus.
 
 ## 2026-12-05 ~1 PM: SPIDER-BOT ALPHA GEAR UNLOCKED (runtime/src/online_unlocks.cpp, was uplay_rewards.cpp)
 - Mobile app ("W2G") rewards: profile = sub_8280D530(..), W2G object = profile+376 (sub_828178D0 registers
