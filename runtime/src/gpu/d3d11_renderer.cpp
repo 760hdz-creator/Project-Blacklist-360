@@ -732,16 +732,37 @@ bool D3D11Renderer::Init(HWND hwnd, uint32_t width, uint32_t height, bool vsync,
     D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
     // SCDA_D3D_DEBUG=1: debug layer; its messages go to the runtime log after each frame.
     UINT flags = getenv("SCDA_D3D_DEBUG") ? D3D11_CREATE_DEVICE_DEBUG : 0;
-    HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels, 2,
-        D3D11_SDK_VERSION, &sd, &m_swapChain, &m_device, nullptr, &m_context);
+    // The high-performance GPU by name, not Windows' default adapter (an integrated GPU on some PCs with two).
+    // Falls back to the default adapter when DXGI 1.6 is missing or creation on it fails.
+    ComPtr<IDXGIAdapter1> adapter;
+    if (ComPtr<IDXGIFactory6> factory; SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
+        factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter));
+    auto create = [&](UINT createFlags)
+    {
+        HRESULT r = E_FAIL;
+        if (adapter)
+            r = D3D11CreateDeviceAndSwapChain(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, createFlags, levels, 2,
+                D3D11_SDK_VERSION, &sd, &m_swapChain, &m_device, nullptr, &m_context);
+        if (FAILED(r))
+            r = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createFlags, levels, 2,
+                D3D11_SDK_VERSION, &sd, &m_swapChain, &m_device, nullptr, &m_context);
+        return r;
+    };
+    HRESULT hr = create(flags);
     if (FAILED(hr) && flags)
     {
         printf("[d3d11] debug layer unavailable (install Graphics Tools)\n");
-        hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2,
-            D3D11_SDK_VERSION, &sd, &m_swapChain, &m_device, nullptr, &m_context);
+        hr = create(0);
     }
     if (FAILED(hr))
         return false;
+    if (ComPtr<IDXGIDevice> dxgiDevice; SUCCEEDED(m_device->QueryInterface(IID_PPV_ARGS(&dxgiDevice))))
+        if (ComPtr<IDXGIAdapter> used; SUCCEEDED(dxgiDevice->GetAdapter(&used)))
+        {
+            DXGI_ADAPTER_DESC desc{};
+            used->GetDesc(&desc);
+            RuntimeLog("[d3d11] GPU: %ls (%llu MB video memory)\n", desc.Description, (unsigned long long)(desc.DedicatedVideoMemory >> 20));
+        }
     CreateBackBufferView();
     if (m_backBuffer && !CreateDrawResources())
         printf("[d3d11] draw resources unavailable: presenting placeholder frames\n");
