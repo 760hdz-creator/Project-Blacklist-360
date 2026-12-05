@@ -5,6 +5,17 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-05 ~12 PM: UPLAY REWARDS UNLOCKED (runtime/src/uplay_rewards.cpp) + launcher README panel
+- Rewards SC6REWARD01XBOX360, SC6REWARD02..04 -> index 1..4 (sub_82930C38) -> unlock ids 2030 / 2031+2032 / 2033 /
+  2034 (sub_82959A68 -> sub_8294BEB0(svc, id, value)); svc = *(*(0x82012178)+20), map at svc+1124. Set only by
+  sub_829AAA58 after a Uplay reply (never offline). Readers: getter sub_82961488 (item locks via key -> id
+  sub_8298D030; reward notice sub_82E35690) and sub_82980088 ("Uplay Reward %d" groups, reads map bytes directly).
+- Fix: getter returns 1 for 2030..2034; first getter call stores 1 in the map; setter forced to 1 for them.
+  boot503: all 5 map entries found and set ("[uplay] reward unlock id N: unlocked"), m1 normal.
+  NOT seen on screen: the gear/loadout list (route_ab 49500 is a 40-min run). SCDA_TRACE_UPLAY=1 logs item keys
+  mapped to these ids (none during m1; expect them on the loadout). SCDA_LOCK_UPLAY_REWARDS=1 = old.
+- Launcher README button (top bar) -> PanelReadme: setup steps + links. BL_LAUNCHER_PANEL=readme.
+
 ## 2026-12-05 ~11 AM: SKIP LAUNCHER moved to the launcher header (SKIP LAUNCHER: ON/OFF next to SFX, all pages);
   removed from Renderer & Video. Header buttons that would overlap the title are dropped (EDIT LABELS first).
 

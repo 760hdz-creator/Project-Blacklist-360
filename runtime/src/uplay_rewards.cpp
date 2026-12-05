@@ -1,0 +1,94 @@
+// Uplay rewards unlocked. Uplay on Xbox 360 is shut down, so its four Blacklist rewards (SC6REWARD01XBOX360,
+// SC6REWARD02..04: suits, gear and a customization pack) can no longer be redeemed in-game.
+//
+// How the game unlocks them (docs: STATE.md 2026-12-05 Uplay rewards):
+//   sub_829AAA58   after Uplay returns the purchased rewards: sub_829599F0(svc) clears unlock ids 2030..2034,
+//                  each reward code -> index 1..4 (sub_82930C38) -> sub_82959A68(svc, index) sets the ids
+//                  (1: 2030, 2: 2031+2032, 3: 2033, 4: 2034) through sub_8294BEB0(svc, id, value).
+//   svc            *(*(0x82012178)+20); unlock map at svc+1124 (node+20 -> {u32 id, u8 value}).
+//   sub_82961488   unlock getter: item locks call it (item key -> unlock id via sub_8298D030, then this).
+//   sub_82980088   "Uplay Reward %d" groups: reads the map values directly, not through the getter.
+// Here: the getter answers "unlocked" for 2030..2034, the first getter call stores 1 for them in the map, and
+// every later write of them (the clear in sub_829599F0, profile loads) stores 1.
+// SCDA_LOCK_UPLAY_REWARDS=1 keeps the game's behaviour.
+#include <cstdio>
+#include <cstdlib>
+#include <runtime.h>
+
+namespace
+{
+constexpr uint32_t kFirstId = 2030, kLastId = 2034;
+
+bool Unlock()
+{
+    static const bool on = getenv("SCDA_LOCK_UPLAY_REWARDS") == nullptr;
+    return on;
+}
+
+bool IsRewardId(uint32_t id) { return id >= kFirstId && id <= kLastId; }
+}
+
+extern "C" PPC_FUNC(__imp__sub_8294BEB0);
+
+// sub_8294BEB0(svc, id, value): stores value in the unlock map entry for id (returns 1 if the entry exists).
+PPC_FUNC(sub_8294BEB0)
+{
+    if (Unlock() && IsRewardId(ctx.r4.u32))
+        ctx.r5.u64 = 1;
+    __imp__sub_8294BEB0(ctx, base);
+}
+
+extern "C" PPC_FUNC(__imp__sub_82961488);
+
+PPC_FUNC(sub_82961488)
+{
+    const uint32_t id = ctx.r4.u32;
+    if (Unlock() && IsRewardId(id))
+    {
+        static uint32_t storedSvc;
+        if (storedSvc != ctx.r3.u32)
+        {
+            storedSvc = ctx.r3.u32;
+            for (uint32_t i = kFirstId; i <= kLastId; i++)
+            {
+                PPCContext c = ctx;
+                c.r3.u64 = storedSvc;
+                c.r4.u64 = i;
+                c.r5.u64 = 1;
+                __imp__sub_8294BEB0(c, base);
+                fprintf(stderr, "[uplay] reward unlock id %u: %s (Uplay is offline)\n", i,
+                        c.r3.u32 ? "unlocked" : "no map entry, getter only");
+            }
+        }
+        ctx.r3.u64 = 1;
+        return;
+    }
+    __imp__sub_82961488(ctx, base);
+}
+
+// SCDA_TRACE_UPLAY=1: log the item keys that map to the reward unlock ids (sub_8298D030(svc, key, int* id)).
+extern "C" PPC_FUNC(__imp__sub_8298D030);
+
+PPC_FUNC(sub_8298D030)
+{
+    static const bool trace = getenv("SCDA_TRACE_UPLAY") != nullptr;
+    if (!trace)
+        return __imp__sub_8298D030(ctx, base);
+    const uint32_t key = ctx.r4.u32, out = ctx.r5.u32;
+    char text[96] = {};
+    if (PPC_LOAD_U32(key + 4))
+    {
+        const uint32_t s = PPC_LOAD_U32(key);
+        for (int i = 0; i < 95; i++)
+        {
+            const uint8_t c = PPC_LOAD_U8(s + i);
+            if (!c)
+                break;
+            text[i] = char(c >= 32 && c < 127 ? c : '.');
+        }
+    }
+    __imp__sub_8298D030(ctx, base);
+    const uint32_t id = PPC_LOAD_U32(out);
+    if (ctx.r3.u32 && id >= 2030 && id <= 2034)
+        fprintf(stderr, "[uplay] key \"%s\" -> unlock id %u\n", text, id);
+}
