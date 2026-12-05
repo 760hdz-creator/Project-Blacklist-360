@@ -5,6 +5,31 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-05 ~afternoon: PERFORMANCE / SMOOTHNESS PASS (user: "polish, smoother, more optimized")
+- Bench: scratch/perf_run.sh NAME SAVE ROUTE DELAY SECS (fresh LOCALAPPDATA + Tracy capture + report), m1_start
+  route_m1.txt 150 60 = Benghazi market. User settings copy: scratch/perf_settings60.ini (Scale 4, 60 fps, NIS);
+  _s1 / _s3 = Scale 1 / 3. User's display: 4K 240 Hz on the 4080S (primary, DPI-scaled); test monitor is on the AMD iGPU.
+- Results (m1 market fps avg / 1% low): Scale 1 43.4 -> 56.2 / 46.4; Scale 4 31.1/27.8 -> 33.7/30.5; Scale 3 45.2/39.4.
+- a7b16a2 DEPTH WRITEBACK OFF: every depth resolve <= 512x256 did a blocking GPU readback (new staging texture +
+  Map). It ran at Scale 4 too (small targets stay scale 1). Visibility is GPU memexport, so nothing needs it;
+  draw-count A/B (SCDA_TRACE_PRESENT_COST, scratch/pcost_sum.py): S_BLO +4% draws without it (less CPU culling,
+  conservative, nothing missing), S_CHE same; frames 6000/9000 identical. SCDA_DEPTH_WRITEBACK=131072 = old.
+- 3d08bb9 NATIVE BC: DXT1/3/5/DXN uploaded as BC1/2/3/5 (ExtractBlocks, draw_state.cpp), swizzle in the shader
+  (CachedTexture::nativeSwizzle -> shared.texSwizzle; DXN host (G,R,R,G)). The user's prologue hitches (136-176 ms,
+  boot407 frames 29934/31773) were 123-163 ms of CPU texture decode; boot408 same route: gone. replay_check
+  <= 0.54% pixels (BC rounding on specular), re-baselined. SCDA_NO_NATIVE_BC=1 = old. Fallback: non-x4 sizes,
+  generated mips, prompt icons, SCDA_DUMP_TEXTURES / SCDA_MIP_CHECK.
+- [hitch] lines now split the time: textures (count, MB, ms), shader objects, memexport wait, all draws, resolves.
+  Remaining: frame 519 (boot, 130 ms, none of those categories; 22 shaders pending) - not chased.
+- f41696a SCDA_GPU_TIMING=1 ([gputime] top 25 by pixel shader / resolve kind, timestamps read 3 presents late) and
+  SCDA_REPLAY_LOOPS=<n>. Use: SCDA_GPU_TIMING=1 SCDA_REPLAY_LOOPS=200 sh tools/replay.sh scratch/cap320 out/gtN.
+  cap320 (Scale 4): GPU 25.1 ms/frame; top: big depth resolves 2.3 ms (6/frame: pyramid + full-scale level 0),
+  depth-only pass ps 22099ef3 2.2 ms (800 draws), ps 032f81e4 1.8 ms (3 fullscreen), composite cac5c8b2 0.9.
+  Depth copy now only the resolve rect (was the whole 4864x2880 target 43x per frame): 26.3 -> 25.1 ms.
+- Profile shape after the fixes: Scale 4 is GPU-bound (~76% busy, 25 ms GPU/frame); the rest is the guest main
+  thread waiting on GPU results (GetData sub_82548FD8, BlockOnFence sub_8253F018 / sub_82536EC8, memexport flush
+  before every fence). Ideas not done: big-depth-resolve pyramid only over the rect; one-frame-late occlusion.
+
 ## 2026-12-05 ~12:30 AM: PAUSE MENU RECOMP SETTINGS + QUIT GAME (runtime/src/pause_menu.cpp) - done, verified
 - Builders: sub_833B54D0 Paladin pause, sub_833B58E8 mission pause. Item = sub_83381508(menu, UTF-16BE text,
   int* id, 13); id table 0x82277AE0 (ints 0..35; SETTINGS 1, UPLAY 4, QUIT TO TITLE 9). Other builders with
