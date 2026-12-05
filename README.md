@@ -51,6 +51,7 @@ There is also a PS3 version of this project: [Project Blacklist](https://git.8gr
 - [PC features](#pc-features)
 - [Progress log](#progress-log)
 - [How it's built](#how-its-built)
+- [Legal](#legal)
 
 ## Status
 
@@ -245,3 +246,21 @@ All in the F1 menu. Everything is off or console-like by default.
 - `tools/name_transfer.py`: names about 9,000 functions by matching them with the PS3 version.
 
 </details>
+
+## Legal
+
+This is an unofficial fan project. It isn't made, approved or supported by Ubisoft or Microsoft. *Splinter Cell*,
+*Splinter Cell: Blacklist*, Sam Fisher and everything related belong to Ubisoft Entertainment. Xbox and Xbox 360
+are trademarks of Microsoft.
+
+- **No game files are included.** This repository only has original source code, build scripts and settings (like
+  where functions are in the game's program). It contains no game program, graphics, sound, video or text.
+- **You need to own the game.** The installer only works with your own Xbox 360 disc images of *Splinter Cell:
+  Blacklist* (both discs) and Title Update 3. It checks them and builds the game files on your own PC. Please don't
+  ask for or share game files, disc images or title updates here. Those issues will be closed.
+- **No piracy.** This project doesn't help anyone get the game. To read the game's code, the tools unpack the program
+  from your own disc on your own PC, the same way other Xbox 360 recompilation projects do.
+- **Screenshots** in `docs/screens/` were taken with this project running the author's own copy of the game. They're
+  only here to show progress.
+- **Rights holders:** if you have a concern, please open an issue or contact the maintainer, and it will be handled
+  quickly.
