@@ -4654,9 +4654,11 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                     const long long n = v ? atoll(v) : 0;
                     return uint64_t(n == 1 ? 4096 : std::max(n, 0ll));
                 }();
-                // Depth resolves up to 512x256 always: Blacklist's CPU culls against its Hi-Z pyramid in memory.
-                // SCDA_DEPTH_WRITEBACK=<n>: that texel limit (0 = off).
-                static const uint64_t depthWritebackMax = getenv("SCDA_DEPTH_WRITEBACK") ? atoll(getenv("SCDA_DEPTH_WRITEBACK")) : 512 * 256;
+                // Depth resolves: off by default. Blacklist's visibility runs on the GPU (PS memexport against the
+                // host Hi-Z pyramid), so nothing reads these in guest memory; the old 512x256 writeback was a
+                // blocking readback each resolve (Scale 1 mission 1: 43 -> 56 fps without it, frames unchanged).
+                // Scale 2+ never wrote them back. SCDA_DEPTH_WRITEBACK=<n>: texel limit (old default 131072).
+                static const uint64_t depthWritebackMax = getenv("SCDA_DEPTH_WRITEBACK") ? atoll(getenv("SCDA_DEPTH_WRITEBACK")) : 0;
                 const uint64_t limit = ResolveFromDepth(res) ? depthWritebackMax : writebackMax;
                 if (limit && srcScale == 1.0f && uint64_t(x1 - x0) * uint64_t(y1 - y0) <= limit)
                     WriteBackResolve(m_device, m_context, dst.texture.Get(), dstIt->first, res, x0, y0, x1, y1, hostDy, hostDx);
