@@ -185,6 +185,7 @@ Notes:
   installed, **Install Game Files** becomes **Check for Updates**. The launcher closes when the game starts.
 - **Renderer & Video** and **Input & Controls**: the same settings as the in-game F1 menu.
 - **Game Log** shows the game's log, with buttons to copy it or open its folder (handy for bug reports).
+- **README** (top bar): these setup steps inside the launcher, with links to the full README.
 - **Skip launcher** (the SKIP LAUNCHER button at the top of the launcher, or F1 > Update in game): the game starts at once. Hold Shift while
   starting to see the launcher again.
 - The window can be resized. Double-click a command slot to rename it.

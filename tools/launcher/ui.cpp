@@ -79,7 +79,7 @@ core::Release g_release;
 std::atomic<int> g_releaseState; // 0 checking, 1 done
 bool g_updateRunning;
 
-enum Panel { PanelMap, PanelInstall, PanelVideo, PanelControls, PanelUpdate, PanelLog } g_panel = PanelMap;
+enum Panel { PanelMap, PanelInstall, PanelVideo, PanelControls, PanelUpdate, PanelLog, PanelReadme } g_panel = PanelMap;
 
 // install form
 char g_disc1[1024], g_disc2[1024], g_tu[1024], g_instDir[1024];
@@ -937,6 +937,59 @@ void DrawLogPanel()
     }
 }
 
+// README: setup steps inside the launcher (the full README is online).
+void ReadmeSection(const char* title)
+{
+    ImGui::Spacing();
+    ImGui::PushFont(g_fMonoSm);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kGreen), "// %s", title);
+    ImGui::PopFont();
+}
+void ReadmeLine(const char* text)
+{
+    ImGui::Bullet();
+    ImGui::TextWrapped("%s", text);
+}
+void DrawReadmePanel()
+{
+    PanelHeader("README", "SETTING UP THE GAME // THE FULL README IS ONLINE");
+    ImGui::BeginChild("##readme", { 0, ImGui::GetContentRegionAvail().y - 40 * g_s }, ImGuiChildFlags_None);
+    ReadmeSection("1. WHAT YOU NEED (FROM YOUR OWN XBOX 360 COPY)");
+    ReadmeLine("Disc 1 (Campaign Part 1 & Multiplayer) as an .iso, or a folder extracted from it.");
+    ReadmeLine("Disc 2 (Campaign Part 2 & HD Texture Pack) as an .iso, or a folder extracted from it.");
+    ReadmeLine("Title Update 3: the file tu00000005_00000000 from the folder 555308B6\\000B0000. "
+               "tu00000003_00000000, tu00000004_00000000 and tu00000007_00000000 work too.");
+    ReadmeLine("About 12 GB of free disk space.");
+    ReadmeSection("2. INSTALL");
+    ReadmeLine("Click INSTALL GAME FILES on the command deck (it becomes CHECK FOR UPDATES once the game is installed).");
+    ReadmeLine("Pick Disc 1, Disc 2, the title update file and an install folder, then click BEGIN INSTALL.");
+    ReadmeLine("Discs picked the wrong way round are swapped for you. A wrong disc or title update stops with a "
+               "message instead of making a broken install.");
+    ReadmeSection("3. PLAY");
+    ReadmeLine("Click LAUNCH GAME. The launcher closes when the game starts.");
+    ReadmeLine("SKIP LAUNCHER (top bar): the game starts at once next time. Hold Shift while starting to see the launcher again.");
+    ReadmeLine("Uplay rewards (suits, gear, customization pack) are unlocked: Uplay no longer works on Xbox 360.");
+    ReadmeSection("4. SETTINGS");
+    ReadmeLine("RENDERER & VIDEO and INPUT & CONTROLS: resolution, frame rate, window mode, controls.");
+    ReadmeLine("In game: press F1 for the same settings, or pick RECOMP SETTINGS in the pause menu.");
+    ReadmeSection("5. UPDATES AND PROBLEMS");
+    ReadmeLine("CHECK FOR UPDATES downloads and installs a new version. The top bar shows when one is out.");
+    ReadmeLine("VERIFY INTEGRITY checks the installed files.");
+    ReadmeLine("GAME LOG shows the game's log. COPY LOG puts it on the clipboard for a bug report.");
+    ReadmeSection("OFFICIAL DOWNLOADS ONLY");
+    ReadmeLine("Download only from the official Forge, GitLab or GitHub release pages, or from RecompLauncher / Quiver.");
+    ImGui::EndChild();
+    auto open = [](const wchar_t* url) { ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL); };
+    if (SmiButton("FULL README (FORGE)"))
+        open(L"https://git.8gramlabs.com/8gramlabs/Project-Blacklist-360");
+    ImGui::SameLine();
+    if (SmiButton("GITLAB"))
+        open(L"https://gitlab.com/octagram-labs-group/Project-Blacklist-360");
+    ImGui::SameLine();
+    if (SmiButton("GITHUB"))
+        open(L"https://github.com/760hdz-creator/Project-Blacklist-360");
+}
+
 // ---- the frame ----
 void Frame()
 {
@@ -1038,6 +1091,11 @@ void Frame()
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Start the game directly. Hold Shift while starting to see the launcher. Also in-game: F1, Update.");
+    }
+    if (rightButton("##readme", "README", kAmber, g_panel == PanelReadme))
+    {
+        g_panel = PanelReadme;
+        Play(g_sConfirm);
     }
     if (rightButton("##log", "GAME LOG", kAmber, g_panel == PanelLog))
     {
@@ -1322,6 +1380,7 @@ void Frame()
         case PanelControls: DrawControlsPanel(); break;
         case PanelUpdate: DrawUpdatePanel(); break;
         case PanelLog: DrawLogPanel(); break;
+        case PanelReadme: DrawReadmePanel(); break;
         default: break;
         }
         ImGui::EndChild();
@@ -1719,7 +1778,7 @@ int Main(const std::wstring& updateDir, bool updatePlay)
     }
     if (const char* p = getenv("BL_LAUNCHER_PANEL"))
         g_panel = !strcmp(p, "install") ? PanelInstall : !strcmp(p, "video") ? PanelVideo : !strcmp(p, "controls") ? PanelControls
-                : !strcmp(p, "update") ? PanelUpdate : !strcmp(p, "log") ? PanelLog : PanelMap;
+                : !strcmp(p, "update") ? PanelUpdate : !strcmp(p, "log") ? PanelLog : !strcmp(p, "readme") ? PanelReadme : PanelMap;
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
