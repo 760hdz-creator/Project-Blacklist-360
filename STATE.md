@@ -8,8 +8,7 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 ## NEXT (user requests, 2026-12-05 ~4 PM)
 1. README REFRESH DONE (c19ea47, pushed): tools/readme_shots.py + spec out/rs/final_cmp.json / gallery.json
    (sources: out/shots515 = route_ab Scale 4 run on the fixed build, readme_settings.ini; out/readme32x replays).
-   Homepage card (forge-infra 324153b, Playable + new image) committed but NOT deployed/pushed: wrangler deploy
-   was blocked by the permission check - needs the user's OK.
+   Homepage card (forge-infra 324153b, Playable + new image) deployed by the user (wrangler) and pushed.
 2. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
 3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
 
