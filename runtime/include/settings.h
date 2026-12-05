@@ -61,7 +61,7 @@ const char* AntiAliasingName(DisplaySettings::AntiAliasing aa); // ini value ("F
 struct InputSettings
 {
     bool mouseLook = true;         // raw mouse motion drives the right stick while the window has focus
-    float mouseSensitivity = 1.0f; // full stick deflection at 50 / sensitivity pixels per poll (0.1..10)
+    float mouseSensitivity = 1.0f; // full stick deflection at 50 / sensitivity counts per 1/30 s (0.1..10)
     bool mouseInvertY = false;
     bool sdlGamepads = true;       // [Input] PlayStationNative: SDL3 gamepads (PlayStation, Switch) when no XInput pad
     std::string buttonPrompts = "Auto"; // [Input] ButtonPrompts: Auto|Xbox|PlayStation|Keyboard (prompts.h)

@@ -55,6 +55,27 @@ TEST(keyboard_maps_to_gamepad)
     CHECK_EQ(g.sThumbLY, int16_t(0));
 }
 
+// Every poll inside one frame sees the same motion; it is gone a frame after the mouse stops.
+TEST(mouse_window_holds_one_frame)
+{
+    MouseWindow w;
+    int dx, dy;
+    w.Add(1.000, 10, 0);
+    w.Sum(1.000, dx, dy);
+    CHECK_EQ(dx, 10);
+    w.Sum(1.010, dx, dy); // a second poll in the same frame, no new motion
+    CHECK_EQ(dx, 10);
+    w.Add(1.020, 5, -2);
+    w.Sum(1.020, dx, dy);
+    CHECK_EQ(dx, 15);
+    CHECK_EQ(dy, -2);
+    w.Sum(1.040, dx, dy); // the first sample is older than a frame
+    CHECK_EQ(dx, 5);
+    w.Sum(1.100, dx, dy);
+    CHECK_EQ(dx, 0);
+    CHECK_EQ(dy, 0);
+}
+
 // Raw mouse motion -> right stick: 50 px = full deflection at sensitivity 1, screen-down = stick down.
 TEST(mouse_motion_maps_to_right_stick)
 {

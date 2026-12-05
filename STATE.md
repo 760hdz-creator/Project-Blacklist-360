@@ -5,6 +5,18 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-05 ~2 PM: MOUSE LOOK FIXED (input.cpp MouseWindow)
+- Cause: the title polls XamInputGetState 2-4 times per frame (boot508 SCDA_TRACE_INPUT); MouseTake drained the
+  delta on the first poll, the rest saw 0 -> right stick flickered full/zero, no usable turning.
+- Fix: MouseWindow keeps the last 1/30 s of motion; its sum -> MouseToStick on every poll. Unit test added.
+  Sensitivity is now per 1/30 s (was per poll), so the same number turns more.
+- Test aid: SCDA_FAKE_MOUSE=<counts/s x>,<y>,<first>,<last> (works in scripted runs). boot509 (800,0,3100,3400)
+  vs boot510: camera turned ~180 deg by 3250.
+- Still stick emulation: turn speed capped by the game's max stick turn rate. PC mouse axes are stripped
+  from the 360 binary (no aMouseX / MouseSensitivity strings). Direct yaw injection = camera controller hook (todo).
+- Menus: no mouse handlers found in the binary besides Scaleform's own API (onMouseMove/_xmouse/CaptureMouse);
+  dynamicflash.umd looks compressed. Mouse menus = per-screen hooks (sub_83423E78 focus / sub_8341BF70) - big.
+
 ## 2026-12-05 ~1 PM: SPIDER-BOT ALPHA GEAR UNLOCKED (runtime/src/online_unlocks.cpp, was uplay_rewards.cpp)
 - Mobile app ("W2G") rewards: profile = sub_8280D530(..), W2G object = profile+376 (sub_828178D0 registers
   +56/+60/+64 m_bW2GUnlocks1..3, +68 m_iAwardedW2GMoney; boot504: registration r3 44160378 = 44160200+376).

@@ -88,6 +88,26 @@ void MouseToStick(int dx, int dy, float sensitivity, bool invertY, int16_t& rx, 
     ry = stick(invertY ? dy : -dy);
 }
 
+void MouseWindow::Add(double t, int dx, int dy)
+{
+    if (!dx && !dy)
+        return;
+    samples_[(head_ + count_) % 256] = { t, dx, dy };
+    if (count_ < 256)
+        count_++;
+    else
+        head_ = (head_ + 1) % 256;
+}
+
+void MouseWindow::Sum(double t, int& dx, int& dy)
+{
+    while (count_ && samples_[head_].t <= t - kWindow)
+        head_ = (head_ + 1) % 256, count_--;
+    dx = dy = 0;
+    for (unsigned i = 0; i < count_; i++)
+        dx += samples_[(head_ + i) % 256].dx, dy += samples_[(head_ + i) % 256].dy;
+}
+
 bool StickIdle(int16_t x, int16_t y, int deadzone)
 {
     return int64_t(x) * x + int64_t(y) * y <= int64_t(deadzone) * deadzone;
@@ -333,6 +353,22 @@ void AutoPressInit()
         RuntimeLog("[route] %zu presses, %zu waits\n", presses, g_routeWaits.size());
 }
 
+// The mouse motion of the last frame (MouseWindow), shared by every poll thread.
+static void MouseWindowed(int dx, int dy, int& wx, int& wy)
+{
+    static std::mutex m;
+    static MouseWindow window;
+    static LARGE_INTEGER freq{};
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    std::lock_guard lock(m);
+    if (!freq.QuadPart)
+        QueryPerformanceFrequency(&freq);
+    const double t = double(now.QuadPart) / double(freq.QuadPart);
+    window.Add(t, dx, dy);
+    window.Sum(t, wx, wy);
+}
+
 // XamInputGetState(UserIndex, Flags, X_INPUT_STATE*)
 SCDA_IMPORT(XamInputGetState)
 {
@@ -379,7 +415,11 @@ SCDA_IMPORT(XamInputGetState)
         {
             int16_t rx = 0, ry = 0;
             if (mouse.mouseLook)
-                MouseToStick(dx, dy, mouse.mouseSensitivity, mouse.mouseInvertY, rx, ry);
+            {
+                int wx, wy;
+                MouseWindowed(dx, dy, wx, wy);
+                MouseToStick(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, rx, ry);
+            }
             g.sThumbRX = rx ? rx : k.sThumbRX;
             g.sThumbRY = ry ? ry : k.sThumbRY;
         }
@@ -398,6 +438,34 @@ SCDA_IMPORT(XamInputGetState)
     static const bool wallClock = getenv("SCDA_AUTOPRESS_WALL") != nullptr;
     static const ULONGLONG firstPoll = GetTickCount64();
     AutoPressApply(script, wallClock ? uint32_t((GetTickCount64() - firstPoll) * 3 / 100) : uint32_t(Frames().FramesEnded()), g);
+    // SCDA_FAKE_MOUSE=<counts/s x>,<counts/s y>,<first frame>,<last frame>: a mouse moving at a constant speed
+    // (test aid for scripted runs, which ignore the real mouse). Goes through the normal mouse-look path.
+    static const char* fake = getenv("SCDA_FAKE_MOUSE");
+    if (fake)
+    {
+        static float vx, vy, carryX, carryY;
+        static unsigned first, last;
+        static const bool parsed = sscanf(fake, "%f,%f,%u,%u", &vx, &vy, &first, &last) == 4;
+        static LARGE_INTEGER freq, prev;
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        if (!freq.QuadPart)
+            QueryPerformanceFrequency(&freq), prev = now;
+        const float dt = float(now.QuadPart - prev.QuadPart) / float(freq.QuadPart);
+        prev = now;
+        const uint64_t frame = Frames().FramesEnded();
+        if (parsed && frame >= first && frame <= last)
+        {
+            carryX += vx * dt, carryY += vy * dt;
+            dx = int(carryX), dy = int(carryY);
+            carryX -= float(dx), carryY -= float(dy);
+            int16_t rx = 0, ry = 0;
+            int wx, wy;
+            MouseWindowed(dx, dy, wx, wy);
+            MouseToStick(wx, wy, mouse.mouseSensitivity, mouse.mouseInvertY, rx, ry);
+            g.sThumbRX = rx, g.sThumbRY = ry;
+        }
+    }
     // SCDA_TRACE_INPUT=1: every poll (frame, host thread, mouse delta, foreground, sticks/buttons).
     static const bool trace = getenv("SCDA_TRACE_INPUT") != nullptr;
     if (trace)

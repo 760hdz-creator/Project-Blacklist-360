@@ -17,11 +17,25 @@ void StoreInputState(uint32_t addr, uint32_t packet, const XINPUT_GAMEPAD& g);
 XINPUT_GAMEPAD KeyboardGamepad(bool (*down)(int vk), const KeyBindings& keys, bool wheelUp = false, bool wheelDown = false);
 
 // Mouse look. The window thread adds raw motion and wheel notches; each XamInputGetState poll
-// takes them (MouseTake zeroes the totals) and turns the motion into the right stick: full
-// deflection at 50 / sensitivity pixels, +dy (down) pulls the stick down unless inverted.
+// takes them (MouseTake zeroes the totals); MouseWindow keeps the last 1/30 s and that sum becomes the right stick: full
+// deflection at 50 / sensitivity counts, +dy (down) pulls the stick down unless inverted.
 void MouseAccumulate(int dx, int dy, int wheel);
 void MouseTake(int& dx, int& dy, int& wheel);
 void MouseToStick(int dx, int dy, float sensitivity, bool invertY, int16_t& rx, int16_t& ry);
+// The title polls 2-4 times per frame, so a per-poll delta flickers between full and zero. MouseWindow keeps
+// the motion of the last kWindow seconds (one 30 fps frame); its sum is what MouseToStick maps, so every poll in
+// a frame sees the same deflection and it fades out a frame after the mouse stops.
+class MouseWindow
+{
+public:
+    static constexpr double kWindow = 1.0 / 30.0;
+    void Add(double t, int dx, int dy);
+    void Sum(double t, int& dx, int& dy);
+private:
+    struct Sample { double t; int dx, dy; };
+    Sample samples_[256]{};
+    unsigned head_ = 0, count_ = 0;
+};
 
 // The F1 menu is open: the title sees an idle pad (no pad, keyboard or mouse input reaches it).
 void SetInputBlocked(bool blocked);
