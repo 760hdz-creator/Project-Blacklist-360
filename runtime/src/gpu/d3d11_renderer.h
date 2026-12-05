@@ -22,6 +22,8 @@ struct RenderCost
     double drawMs = 0, resolveMs = 0; // whole ExecuteDraw / ExecuteResolve (include the above)
 };
 RenderCost TakeRenderCost();
+// SCDA_GPU_TIMING=1: logs the GPU time per pass type / pixel shader so far ([gputime]); also every 300 presents.
+void GpuTimingReport();
 
 class D3D11Renderer : public Renderer
 {

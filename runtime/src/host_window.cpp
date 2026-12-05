@@ -216,8 +216,16 @@ static void RenderThread(DisplaySettings s)
     {
         if (!replaying)
             return Frames().PopFrame(out);
+        // SCDA_REPLAY_LOOPS=<n>: run the captured Frames n times (stable SCDA_GPU_TIMING numbers).
+        static int loopsLeft = getenv("SCDA_REPLAY_LOOPS") ? std::max(1, atoi(getenv("SCDA_REPLAY_LOOPS"))) - 1 : 0;
+        if (replayNext == replay.frames.size() && loopsLeft > 0)
+        {
+            loopsLeft--;
+            replayNext = 0;
+        }
         if (replayNext == replay.frames.size())
         {
+            GpuTimingReport();
             RuntimeLog("[replay] done: %zu Frames executed, presented %llu\n", replayNext,
                 (unsigned long long)renderer.PresentedFrames());
             fflush(nullptr);

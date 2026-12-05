@@ -1,3 +1,4 @@
+#include <deque>
 #include <algorithm>
 #include <bit>
 #include <atomic>
@@ -358,13 +359,15 @@ void main(uint3 id : SV_DispatchThreadID)
 static const char kDepthCopyCs[] = R"HLSL(
 Texture2D<float> src : register(t0);
 RWTexture2D<float> dst : register(u0);
+cbuffer Region : register(b0) { int4 g_Origin; }; // .xy = first texel copied (the resolve rect only)
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
     uint w, h;
     dst.GetDimensions(w, h);
-    if (id.x < w && id.y < h)
-        dst[id.xy] = src[id.xy];
+    const uint2 p = id.xy + uint2(g_Origin.xy);
+    if (p.x < w && p.y < h)
+        dst[p] = src[p];
 }
 )HLSL";
 
@@ -1110,6 +1113,127 @@ static size_t g_frameDrawBase = 0;
 static const uint8_t* PhysicalPtr(uint32_t physical) { return (const uint8_t*)GuestPtr(GuestPhysical(physical)); }
 
 static RenderCost g_renderCost; // render thread only
+// SCDA_GPU_TIMING=1: GPU timestamps around every draw (keyed by pixel shader) and resolve, and over each guest
+// frame (first partial to Present). Read back 3+ presents later without waiting (no stall); totals per key are
+// logged by GpuTimingReport ([gputime], top 25 + the frame total and what the keys leave out).
+namespace
+{
+struct GpuTimer
+{
+    static inline const bool on = getenv("SCDA_GPU_TIMING") != nullptr;
+    struct Span { uint64_t key; ID3D11Query* a; ID3D11Query* b; };
+    struct FrameSet { ID3D11Query* disjoint = nullptr; ID3D11Query* f0 = nullptr; ID3D11Query* f1 = nullptr; std::vector<Span> spans; };
+    std::vector<ID3D11Query*> pool;
+    std::deque<FrameSet> pending;
+    FrameSet cur;
+    bool open = false;
+    ID3D11Query* openA = nullptr;
+    uint64_t openKey = 0;
+    struct Total { double ms = 0; uint64_t n = 0; };
+    std::unordered_map<uint64_t, Total> totals;
+    double frameMs = 0;
+    uint64_t frames = 0;
+    ID3D11Query* Get(ID3D11Device* dev)
+    {
+        if (!pool.empty()) { ID3D11Query* q = pool.back(); pool.pop_back(); return q; }
+        D3D11_QUERY_DESC d{ D3D11_QUERY_TIMESTAMP, 0 };
+        ID3D11Query* q = nullptr;
+        dev->CreateQuery(&d, &q);
+        return q;
+    }
+    void FrameBegin(ID3D11Device* dev, ID3D11DeviceContext* ctx)
+    {
+        if (open)
+            return;
+        D3D11_QUERY_DESC d{ D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
+        if (FAILED(dev->CreateQuery(&d, &cur.disjoint)))
+            return;
+        ctx->Begin(cur.disjoint);
+        cur.f0 = Get(dev);
+        ctx->End(cur.f0);
+        open = true;
+    }
+    void Begin(ID3D11Device* dev, ID3D11DeviceContext* ctx, uint64_t key)
+    {
+        if (!open)
+            return;
+        openA = Get(dev);
+        openKey = key;
+        ctx->End(openA);
+    }
+    void End(ID3D11Device* dev, ID3D11DeviceContext* ctx)
+    {
+        if (!open || !openA)
+            return;
+        ID3D11Query* b = Get(dev);
+        ctx->End(b);
+        cur.spans.push_back({ openKey, openA, b });
+        openA = nullptr;
+    }
+    void FrameEnd(ID3D11Device* dev, ID3D11DeviceContext* ctx)
+    {
+        if (!open)
+            return;
+        cur.f1 = Get(dev);
+        ctx->End(cur.f1);
+        ctx->End(cur.disjoint);
+        pending.push_back(std::move(cur));
+        cur = {};
+        open = false;
+        while (pending.size() > 3 && Collect(ctx))
+            ;
+    }
+    bool Collect(ID3D11DeviceContext* ctx)
+    {
+        FrameSet& f = pending.front();
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
+        if (ctx->GetData(f.disjoint, &dj, sizeof dj, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK)
+            return false;
+        auto ts = [&](ID3D11Query* q) { UINT64 t = 0; while (ctx->GetData(q, &t, sizeof t, 0) == S_FALSE) {} return t; };
+        if (!dj.Disjoint && dj.Frequency)
+        {
+            const double toMs = 1000.0 / double(dj.Frequency);
+            frameMs += double(ts(f.f1) - ts(f.f0)) * toMs;
+            frames++;
+            for (const Span& s : f.spans)
+            {
+                Total& t = totals[s.key];
+                t.ms += double(ts(s.b) - ts(s.a)) * toMs;
+                t.n++;
+            }
+        }
+        for (const Span& s : f.spans)
+            pool.push_back(s.a), pool.push_back(s.b);
+        pool.push_back(f.f0);
+        pool.push_back(f.f1);
+        f.disjoint->Release();
+        pending.pop_front();
+        return true;
+    }
+    void Report()
+    {
+        if (!frames)
+            return;
+        std::vector<std::pair<uint64_t, Total>> v(totals.begin(), totals.end());
+        std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second.ms > b.second.ms; });
+        double keyed = 0;
+        for (auto& e : v)
+            keyed += e.second.ms;
+        RuntimeLog("[gputime] %llu frames: GPU %.2f ms/frame, timed draws+resolves %.2f ms/frame\n", (unsigned long long)frames,
+            frameMs / frames, keyed / frames);
+        for (size_t i = 0; i < v.size() && i < 25; i++)
+        {
+            const uint64_t k = v[i].first;
+            const char* kind = (k >> 60) == 1 ? "ps" : (k >> 60) == 2 ? "resolve fmt" : "other";
+            RuntimeLog("[gputime]   %6.3f ms/frame %5.1f%%  %6.1f calls/frame  %s %llx\n", v[i].second.ms / frames, 100.0 * v[i].second.ms / frameMs,
+                double(v[i].second.n) / frames, kind, (unsigned long long)(k & 0x0FFFFFFFFFFFFFFFull));
+        }
+    }
+};
+GpuTimer g_gpuTimer;
+}
+void GpuTimingReport() { if (GpuTimer::on) g_gpuTimer.Report(); }
+
 RenderCost TakeRenderCost() { return std::exchange(g_renderCost, {}); }
 static double QpcMs()
 {
@@ -3226,6 +3350,12 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
 {
     BL_ZONE("draw");
     struct DrawCost { double t0 = QpcMs(); ~DrawCost() { g_renderCost.drawMs += QpcMs() - t0; } } drawCost;
+    struct GpuSpan
+    {
+        ID3D11Device* dev; ID3D11DeviceContext* ctx;
+        GpuSpan(ID3D11Device* d, ID3D11DeviceContext* c, uint64_t key) : dev(d), ctx(c) { if (GpuTimer::on) g_gpuTimer.Begin(dev, ctx, key); }
+        ~GpuSpan() { if (GpuTimer::on) g_gpuTimer.End(dev, ctx); }
+    } gpuSpan(m_device, m_context, (1ull << 60) | (d.ps ? d.ps->hash & 0x0FFFFFFFFFFFFFFFull : 0));
     DrawResources& r = *m_draw;
     ApplyRegisterWrites(frame, d.regWritesEnd);
     if (RegDedupCheck() && ConstantsHash(r.regs) != d.constantsHash)
@@ -4371,6 +4501,13 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
 {
     BL_ZONE("resolve");
     struct ResolveCost { double t0 = QpcMs(); ~ResolveCost() { g_renderCost.resolveMs += QpcMs() - t0; } } resolveCost;
+    struct GpuSpan
+    {
+        ID3D11Device* dev; ID3D11DeviceContext* ctx;
+        GpuSpan(ID3D11Device* d, ID3D11DeviceContext* c, uint64_t key) : dev(d), ctx(c) { if (GpuTimer::on) g_gpuTimer.Begin(dev, ctx, key); }
+        ~GpuSpan() { if (GpuTimer::on) g_gpuTimer.End(dev, ctx); }
+    } gpuSpan(m_device, m_context, (2ull << 60) | (uint64_t((res.destInfo >> 7) & 0x3F) << 32) | (ResolveFromDepth(res) ? 1u << 16 : 0) |
+        (uint64_t(ResolveWidth(res)) * ResolveHeight(res) > 640 * 360 ? 1 : 0));
     DrawResources& r = *m_draw;
     ColorTarget* source = ColorTargetFor(m_device, m_context, r, EdramColorKey(res.colorInfo, res.surfaceInfo));
     // The copy source: the colour target, or for a depth resolve its depth plane as R32_FLOAT.
@@ -4561,10 +4698,31 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                 r.bound = false; r.srvShadow = false;
                 ID3D11ShaderResourceView* zsrv = srvIt->second.Get();
                 ID3D11UnorderedAccessView* uav = copy.uav.Get();
+                // Only the resolve rect (host texels: scale x MSAA samples, 8-texel margin) is read by the copy
+                // below: copying the whole target per depth resolve was ~4 ms/frame of GPU at Scale 4 (43 per
+                // frame, mission 1). SCDA_DEPTH_COPY_FULL=1: whole target (old).
+                static const bool copyFull = getenv("SCDA_DEPTH_COPY_FULL") != nullptr;
+                uint32_t ox = 0, oy = 0, ex = copy.target.width, ey = copy.target.height;
+                if (res.hasRect && !copyFull)
+                {
+                    const SurfaceLayout layout = EdramSurfaceLayout(res.surfaceInfo);
+                    const float scale = TargetScale(r, layout.samplePitch);
+                    const auto edge = [&](int32_t v, uint32_t samples, uint32_t limit, int32_t pad) {
+                        return uint32_t(std::clamp<int64_t>(int64_t(Scaled(uint32_t(std::max(v, 0)), scale)) * samples + pad, 0, limit));
+                    };
+                    ox = edge(res.rect[0], layout.samplesX, ex, -8);
+                    oy = edge(res.rect[1], layout.samplesY, ey, -8);
+                    ex = edge(res.rect[2], layout.samplesX, ex, 8);
+                    ey = edge(res.rect[3], layout.samplesY, ey, 8);
+                }
+                const int32_t origin[8] = { int32_t(ox), int32_t(oy) };
+                m_context->UpdateSubresource(r.saturateRect.Get(), 0, nullptr, origin, 0, 0);
+                m_context->CSSetConstantBuffers(0, 1, r.saturateRect.GetAddressOf());
                 m_context->CSSetShader(r.depthCopyCs.Get(), nullptr, 0);
                 m_context->CSSetShaderResources(0, 1, &zsrv);
                 m_context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-                m_context->Dispatch((copy.target.width + 7) / 8, (copy.target.height + 7) / 8, 1);
+                if (ex > ox && ey > oy)
+                    m_context->Dispatch((ex - ox + 7) / 8, (ey - oy + 7) / 8, 1);
                 zsrv = nullptr;
                 uav = nullptr;
                 m_context->CSSetShaderResources(0, 1, &zsrv);
@@ -5222,6 +5380,8 @@ void D3D11Renderer::Present(const Frame& frame)
             else if (blobs.size() > 1)
                 PrecompileShaders(blobs, cacheDir);
         }
+        if (GpuTimer::on)
+            g_gpuTimer.FrameBegin(m_device, m_context);
         size_t next = 0, nextQuery = 0, nextFence = 0;
         costMark(0);
         for (size_t i = 0; i <= std::min(frame.draws.size(), drawLimit); i++)
@@ -5416,6 +5576,12 @@ void D3D11Renderer::Present(const Frame& frame)
     }
     if (m_hdrActive && m_swapRtv && m_canvasSrv && m_draw)
         HdrPass();
+    if (GpuTimer::on)
+    {
+        g_gpuTimer.FrameEnd(m_device, m_context);
+        if (m_presented % 300 == 299)
+            g_gpuTimer.Report();
+    }
     costMark(2);
     HRESULT hr;
     {
