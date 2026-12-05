@@ -111,6 +111,8 @@ the notes under each picture.
 **Character halo (2026-12-05).** At Scale 2 to 4, close-ups had a sharp bright outline a few pixels beside faces
 and heads. The depth of field blur works on small quarter-size images; they were being scaled up like the rest of
 the picture, so the blur drew sharp copies of the face instead of a soft glow. They now stay at their console size.
+The background blur also let a bright face bleed into the dark background beside it as blocky patches (the
+console does this too); it now leaves out face-coloured samples there, so the edge is clean and the blur stays.
 
 ![Character halo, before and now](docs/screens/cmp_halo.jpg)
 

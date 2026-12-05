@@ -38,11 +38,54 @@ static uint64_t Fnv1a(const uint8_t* p, size_t n)
     return h;
 }
 
+// Blacklist depth of field composite (ps c4f316a8, STATE.md 2026-12-05 face bleed). Its far-blur layer (s1,
+// 300x180) is a plain downsample, so a bright in-focus face bleeds into the dark background beside it as
+// quarter-size blocks (the console look, very visible in close-ups). The patch upsamples that layer edge-aware:
+// of 4x4 tent taps, those much brighter than this pixel's sharp colour (s4, r3) lose their weight; lights and
+// the rest of the blur keep their look. SCDA_DOF_BLEED=1 keeps the game's composite.
+static constexpr uint64_t kDofCompositePs = 0xc4f316a83765c6cfull;
+static bool DofPatchOn(uint64_t hash)
+{
+    static const bool off = getenv("SCDA_DOF_BLEED") != nullptr;
+    return hash == kDofCompositePs && !off;
+}
+
+static void PatchHlsl(uint64_t hash, std::string& hlsl)
+{
+    if (!DofPatchOn(hash))
+        return;
+    const std::string fetch = "r6.xyz = tfetch2D(s1_Texture2DDescriptorIndex, s1_SamplerDescriptorIndex, r0.xy, float2(0, 0)).xyz;";
+    const size_t at = hlsl.find(fetch), sharp = hlsl.find("r3.xyz = tfetch2D(s4_");
+    if (at == std::string::npos || sharp == std::string::npos || sharp > at)
+    {
+        printf("[shader] %016llx: DOF patch site not found, left as is\n", (unsigned long long)hash);
+        return;
+    }
+    hlsl.replace(at, fetch.size(), R"({
+		const float2 qd = Dims2D(s1_Texture2DDescriptorIndex);
+		const float2 qp = r0.xy * qd - 0.5;
+		const float2 qf = frac(qp);
+		const float2 qb = (floor(qp) + 0.5) / qd;
+		const float lp = dot(r3.xyz, float3(0.3, 0.59, 0.11));
+		float3 acc = 0.0; float wsum = 0.0;
+		[unroll] for (int k = 0; k < 16; k++)
+		{
+			const float2 o = float2(k & 3, k >> 2) - 1.0;
+			const float2 t = max(0.0, 1.5 - abs(o - qf));
+			const float3 c = tfetch2D(s1_Texture2DDescriptorIndex, s1_SamplerDescriptorIndex, qb + o / qd, float2(0, 0)).xyz;
+			const float lt = dot(c, float3(0.3, 0.59, 0.11));
+			const float w = t.x * t.y * exp(-3.0 * max(0.0, lt - lp) / (lp + 0.02)) + 1e-6;
+			acc += w * c; wsum += w;
+		}
+		r6.xyz = acc / wsum;
+	})");
+}
+
 static std::filesystem::path CachePath(const ShaderBlob& blob, const std::filesystem::path& dir)
 {
     char name[64];
-    snprintf(name, sizeof(name), "%016llx.%s.v%u.dxbc", (unsigned long long)blob.hash,
-        blob.type == ShaderType::Pixel ? "ps" : "vs", kTranslatorVersion);
+    snprintf(name, sizeof(name), "%016llx.%s.v%u%s.dxbc", (unsigned long long)blob.hash,
+        blob.type == ShaderType::Pixel ? "ps" : "vs", kTranslatorVersion, DofPatchOn(blob.hash) ? "p1" : "");
     return dir / name;
 }
 
@@ -87,8 +130,10 @@ static void StoreCached(const ShaderBlob& blob, const std::filesystem::path& pat
 // is compiled again as a real loop with mip-0 samples (SCDA_LOOP_FALLBACK). Three Conviction PS
 // (Market, Museum) failed without it (climb/vault prompt drawn as a white box, 2026-11-04); the failed
 // attempt takes ~2 s once, then the result is in the disk cache.
-static std::vector<uint8_t> CompileTranslated(const ShaderBlob& blob, const std::string& hlsl, std::string* err)
+static std::vector<uint8_t> CompileTranslated(const ShaderBlob& blob, const std::string& translated, std::string* err)
 {
+    std::string hlsl = translated;
+    PatchHlsl(blob.hash, hlsl); // every compile path (Compile, the batch warm-up) goes through here
     std::vector<uint8_t> code = CompileHlsl(hlsl, blob.type == ShaderType::Pixel, err);
     if (code.empty() && (err->find("X3511") != std::string::npos || err->find("X3570") != std::string::npos))
     {

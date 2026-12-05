@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, "runtime", "build", "blacklist.exe")
+EXE = os.environ.get("SCDA_TEST_EXE") or os.path.join(ROOT, "runtime", "build", "blacklist.exe")  # SCDA_TEST_EXE: another build
 IMAGE = os.path.join(ROOT, "assets", "game", "default.img")
 RUNNER = os.path.join(ROOT, "scratch", "run_test.py")
 

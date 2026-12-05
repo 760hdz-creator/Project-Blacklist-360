@@ -9,8 +9,25 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 1. README REFRESH DONE (c19ea47, pushed): tools/readme_shots.py + spec out/rs/final_cmp.json / gallery.json
    (sources: out/shots515 = route_ab Scale 4 run on the fixed build, readme_settings.ini; out/readme32x replays).
    Homepage card (forge-infra 324153b, Playable + new image) deployed by the user (wrangler) and pushed.
-2. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
+2. RAW MOUSE AIM (no PC-port deceleration): see 3:40 PM block.
+2b. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
 3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
+
+## 2026-12-05 ~3:40 PM: FACE BLEED BLOCKS REMOVED + PROMPTS DEFAULT
+- User: blocky face-coloured patches beside Sam's face (cmp_halo new side, cap325 48750 Scale 4). Console look
+  (same at Scale 1). Probe overrides (scratch/ovrA-F): s1 (far-blur layer, 300x180) carries it; depth (s3) is
+  saturated far-blur 1.0 everywhere and s5 is ~0 there, so neither separates face/background. Fix: HLSL patch
+  in shader_compiler.cpp CompileTranslated (PatchHlsl, ps c4f316a8): s1 fetched as 4x4 tent taps, taps much
+  brighter than the sharp pixel (s4 -> r3) get weight exp(-3 * over / (lp + 0.02)). Cache name v32p1.
+  SCDA_DOF_BLEED=1 = game composite. Lamp glow unchanged. replay_check: only prompt icons changed -> baseline
+  re-made (2026-12-05 3:45 PM, blacklist_mm.exe).
+- Prompts: Auto before any input = pad's style, Xbox with none (was keyboard). 756973d.
+- runtime/build/blacklist.exe was locked by a running game (started 1:41 PM): test builds linked as
+  blacklist_mm.exe via scratch/link_mm.cmd; tools/replay_check.py takes SCDA_TEST_EXE. Run ninja when it exits.
+- NEXT added (user, Reddit): "mouse deceleration of the original PC release" = fast flicks turn less. Ours is
+  stick emulation (capped at the max stick turn rate) -> same complaint. Plan: raw mouse -> camera yaw/pitch
+  directly (camera controller hook), 1:1, no cap/smoothing. Do before menu mouse.
+- menu_mouse.cpp (WIP, SCDA_TRACE_MENU=1 logs list item widgets; boot530 log) not committed yet.
 
 ## 2026-12-05 ~6 PM: CHARACTER HALO FIXED (TargetScale native pitch 320)
 - Symptom at Scale > 1 only: hard ghost outline ~4 guest px beside faces/heads in DOF close-ups (route_ab 48750
