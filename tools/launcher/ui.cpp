@@ -812,8 +812,6 @@ void DrawVideoPanel()
     SettingCombo("HDR", "For HDR displays (turn HDR on in Windows too).", "Display", "HDR", "0", { { "Off", "0" }, { "On", "1" } });
     SettingCombo("Master volume", "The whole game's sound, on top of the game's own sliders. Also in-game: F1, Audio.", "Audio", "Volume", "100",
                  { { "100%", "100" }, { "80%", "80" }, { "60%", "60" }, { "40%", "40" }, { "20%", "20" } });
-    SettingCombo("Skip launcher", "Start the game directly; hold Shift while starting to see the launcher. Also in-game: F1, Update.",
-                 "Launcher", "SkipLauncher", "0", { { "Off", "0" }, { "On", "1" } });
 }
 
 void DrawControlsPanel()
@@ -1015,6 +1013,8 @@ void Frame()
     auto rightButton = [&](const char* id, const char* text, ImU32 accent, bool active)
     {
         const float w = TextW(g_fMonoSm, text) + 18 * s;
+        if (x - w < g_brandEnd) // no room left of the title: drop the button (the last ones drawn go first)
+            return false;
         x -= w;
         const bool c = HudButton(id, text, { x, by }, accent, active);
         x -= 8 * s;
@@ -1025,6 +1025,19 @@ void Frame()
         g_sfx = !g_sfx;
         IniSet(LauncherIni(), "Launcher", "Sfx", g_sfx ? "1" : "0");
         Play(g_sConfirm);
+    }
+    // Skip launcher toggle ([Launcher] SkipLauncher in the game's settings.ini, read by main.cpp at start).
+    {
+        const bool skip = IniGet(core::SettingsIni(), "Launcher", "SkipLauncher", "0") == "1";
+        if (rightButton("##skip", skip ? "SKIP LAUNCHER: ON" : "SKIP LAUNCHER: OFF", kGreen, skip))
+        {
+            IniSet(core::SettingsIni(), "Launcher", "SkipLauncher", skip ? "0" : "1");
+            Play(g_sConfirm);
+            AddLog(skip ? "Launcher will show at start." : "Launcher skipped at start: the game starts directly. Hold Shift while starting to see the launcher.",
+                   skip ? kAmber : kGreen);
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Start the game directly. Hold Shift while starting to see the launcher. Also in-game: F1, Update.");
     }
     if (rightButton("##log", "GAME LOG", kAmber, g_panel == PanelLog))
     {

@@ -5,6 +5,9 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-05 ~11 AM: SKIP LAUNCHER moved to the launcher header (SKIP LAUNCHER: ON/OFF next to SFX, all pages);
+  removed from Renderer & Video. Header buttons that would overlap the title are dropped (EDIT LABELS first).
+
 ## 2026-12-05 ~4 AM: FRAME CAP, GPU / MONITOR SETTINGS, WINDOW (user requests)
 - e9ef4f4 FrameRate=120|144|240|0 (unlimited), experimental (vblank 2x cap, 1000 Hz unlimited). m1 Scale 1 unlimited
   54.8 fps = same as 60: the per-frame GPU wait is the limit, not the cap.
