@@ -1,3 +1,4 @@
+// Online rewards that can no longer be earned, unlocked: Uplay rewards and Spider-Bot Alpha gear.
 // Uplay rewards unlocked. Uplay on Xbox 360 is shut down, so its four Blacklist rewards (SC6REWARD01XBOX360,
 // SC6REWARD02..04: suits, gear and a customization pack) can no longer be redeemed in-game.
 //
@@ -91,4 +92,46 @@ PPC_FUNC(sub_8298D030)
     const uint32_t id = PPC_LOAD_U32(out);
     if (ctx.r3.u32 && id >= 2030 && id <= 2034)
         fprintf(stderr, "[uplay] key \"%s\" -> unlock id %u\n", text, id);
+}
+
+// ---- Spider-Bot (mobile app, "W2G") Alpha gear ----
+// The Spider-Bot companion app is gone, so its Alpha goggles, boots and gloves can no longer be earned.
+//   sub_828178D0   profile fields: obj+56 m_bW2GUnlocks1, +60 m_bW2GUnlocks2, +64 m_bW2GUnlocks3, +68 m_iAwardedW2GMoney.
+//   sub_8280D530   returns the player profile; the W2G object is profile+376.
+//   sub_82B35C68   inventory build: +56 -> SPHelmetSuitC (Alpha goggles), +60 -> SPBootsSuitL (Alpha boots),
+//                  +64 -> SPGlovesSuitL (Alpha gloves), each via sub_82B1EE10(inventory, item name).
+// Here every profile lookup sets the three flags (as if the app had been used). The currency is not added.
+// SCDA_LOCK_MOBILE_REWARDS=1 keeps the game's behaviour.
+extern "C" PPC_FUNC(__imp__sub_8280D530);
+
+PPC_FUNC(sub_8280D530)
+{
+    __imp__sub_8280D530(ctx, base);
+    static const bool unlock = getenv("SCDA_LOCK_MOBILE_REWARDS") == nullptr;
+    const uint32_t profile = ctx.r3.u32;
+    if (!unlock || !profile)
+        return;
+    const uint32_t w2g = profile + 376;
+    if (PPC_LOAD_U32(w2g + 56) && PPC_LOAD_U32(w2g + 60) && PPC_LOAD_U32(w2g + 64))
+        return;
+    PPC_STORE_U32(w2g + 56, 1);
+    PPC_STORE_U32(w2g + 60, 1);
+    PPC_STORE_U32(w2g + 64, 1);
+    static uint32_t logged;
+    if (logged != profile)
+    {
+        logged = profile;
+        fprintf(stderr, "[mobile] Alpha goggles, boots and gloves unlocked (profile %08X)\n", profile);
+    }
+}
+
+// SCDA_TRACE_UPLAY=1 also logs the object sub_828178D0 registers the W2G fields on (should be profile+376).
+extern "C" PPC_FUNC(__imp__sub_828178D0);
+
+PPC_FUNC(sub_828178D0)
+{
+    static const bool trace = getenv("SCDA_TRACE_UPLAY") != nullptr;
+    if (trace)
+        fprintf(stderr, "[mobile] profile field registration r3 %08X r30 %08X\n", ctx.r3.u32, ctx.r30.u32);
+    __imp__sub_828178D0(ctx, base);
 }

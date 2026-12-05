@@ -131,7 +131,7 @@ add_executable(scda
     src/memtrack.cpp
     src/filemgr_trace.cpp
     src/pause_menu.cpp
-    src/uplay_rewards.cpp
+    src/online_unlocks.cpp
     src/fence_trace.cpp
     src/camera_trace.cpp
     src/imports_stubs.cpp

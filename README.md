@@ -222,6 +222,8 @@ default. QUIT GAME in the pause menu closes the game.
   (kept on this PC only).
 - **Uplay rewards unlocked:** Uplay no longer works on Xbox 360, so its four rewards (suits, gear and the
   customization pack) are unlocked from the start.
+- **Alpha gear unlocked:** the Spider-Bot phone app that unlocked the Alpha goggles, boots and gloves is gone, so
+  they are unlocked from the start too.
 - **Master volume** (F1 > Audio): the Xbox game only has separate voice, music and effects sliders.
 - **Sharp on scaled displays:** the game renders at the screen's real resolution (for example 4K at 150%).
 

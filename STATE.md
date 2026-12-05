@@ -5,6 +5,17 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-05 ~1 PM: SPIDER-BOT ALPHA GEAR UNLOCKED (runtime/src/online_unlocks.cpp, was uplay_rewards.cpp)
+- Mobile app ("W2G") rewards: profile = sub_8280D530(..), W2G object = profile+376 (sub_828178D0 registers
+  +56/+60/+64 m_bW2GUnlocks1..3, +68 m_iAwardedW2GMoney; boot504: registration r3 44160378 = 44160200+376).
+  sub_82B35C68 (inventory build): +56 -> SPHelmetSuitC (Alpha goggles), +60 SPBootsSuitL, +64 SPGlovesSuitL
+  via sub_82B1EE10. Loadout label LocID_LDOUT_Locked_Mobile is only the label (sub_833F6D68).
+- Fix: sub_8280D530 hook stores 1 in the three flags. Currency not added. SCDA_LOCK_MOBILE_REWARDS=1 = old.
+- Unlock ids 2000..2035 = pre-order / DLC packages (names in sub_829CE818, scratch/unlock_names.py). NOT unlocked.
+- NOT seen on screen. route_paladin.txt does not reach the Paladin any more: m1 pause shows only "PAUSED [ESC]"
+  with no menu (boot504-506, also with SCDA_NO_NATIVE_BC=1 SCDA_DEPTH_WRITEBACK=131072 and unlocks off). Keyboard
+  prompts in scripted runs; pause menu verified 12:30 AM. Unexplained, not chased. map_HUB save = new game.
+
 ## 2026-12-05 ~12 PM: UPLAY REWARDS UNLOCKED (runtime/src/uplay_rewards.cpp) + launcher README panel
 - Rewards SC6REWARD01XBOX360, SC6REWARD02..04 -> index 1..4 (sub_82930C38) -> unlock ids 2030 / 2031+2032 / 2033 /
   2034 (sub_82959A68 -> sub_8294BEB0(svc, id, value)); svc = *(*(0x82012178)+20), map at svc+1124. Set only by
