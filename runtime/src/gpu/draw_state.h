@@ -129,6 +129,10 @@ extern std::atomic<bool> g_debugQueriesVisible, g_debugNoCull;
 uint64_t BlockLinearHash(const TextureFetch& t, const uint8_t* guest);
 // Guest texture bytes (big-endian, as in memory) -> width*height RGBA8 with endian + swizzle applied.
 std::vector<uint32_t> ConvertTexture(const TextureFetch& t, const uint8_t* guest);
+// Block-compressed guest texture (formats 18-20, 49) -> its 4x4 blocks untiled, endian-swapped, row-major
+// ((width + 3) / 4 x (height + 3) / 4 blocks): byte-identical to BC1 / BC2 / BC3 / BC5 for a host texture.
+// No swizzle applied (the shader does it). Empty when the format is not block-compressed.
+std::vector<uint8_t> ExtractBlocks(const TextureFetch& t, const uint8_t* guest);
 // 16-bit (16, 16_16, 16_16_16_16 unorm; 16_FLOAT x1/2/4) and 32-bit float (x1/2/4) formats:
 // converted by ConvertTextureFloat to width*height RGBA32F instead.
 bool IsFloatTextureFormat(uint32_t format);

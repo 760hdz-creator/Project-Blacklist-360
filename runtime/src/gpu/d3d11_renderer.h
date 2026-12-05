@@ -12,6 +12,17 @@
 
 struct DrawResources;
 
+// Render-thread costs since the last TakeRenderCost() (the host window logs them on [hitch] lines):
+// texture conversions (CPU decode + create), host shader objects created, memexport / fence waits.
+struct RenderCost
+{
+    uint32_t textures = 0, shaders = 0;
+    uint64_t textureBytes = 0; // host bytes created (level 0)
+    double textureMs = 0, shaderMs = 0, exportMs = 0;
+    double drawMs = 0, resolveMs = 0; // whole ExecuteDraw / ExecuteResolve (include the above)
+};
+RenderCost TakeRenderCost();
+
 class D3D11Renderer : public Renderer
 {
 public:

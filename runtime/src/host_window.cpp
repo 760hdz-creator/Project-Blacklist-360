@@ -398,10 +398,15 @@ static void RenderThread(DisplaySettings s)
         busyTicks += t1.QuadPart - t0.QuadPart;
         // A frame (or partial) that took over 100 ms to render: log it with the shader counters, so a
         // reported stutter can be matched to compiles (or ruled out).
+        // Also where the time went: textures converted (CPU decode + create), host shader objects created,
+        // memexport readback waits (RenderCost, reset every Frame).
+        const RenderCost cost = TakeRenderCost();
         if (const double ms = 1000.0 * double(t1.QuadPart - t0.QuadPart) / double(qpf.QuadPart); ms > 100.0)
-            RuntimeLog("[hitch] frame %llu render %.0f ms: shaders compiled %u failed %u pending %u, draws %u\n",
+            RuntimeLog("[hitch] frame %llu render %.0f ms: shaders compiled %u failed %u pending %u, draws %u; textures %u (%.0f MB) %.0f ms, "
+                "shader objects %u %.0f ms, memexport wait %.0f ms; all draws %.0f ms, resolves %.0f ms\n",
                 (unsigned long long)frame.stats.frame, ms, ShaderCompilerCompileCount(), ShaderCompilerFailedCount(),
-                ShaderCompilerPendingCount(), frame.stats.draws);
+                ShaderCompilerPendingCount(), frame.stats.draws, cost.textures, double(cost.textureBytes) / (1 << 20), cost.textureMs,
+                cost.shaders, cost.shaderMs, cost.exportMs, cost.drawMs, cost.resolveMs);
         busyDraws += renderer.LastDrawn();
         if (frame.partial)
             continue;

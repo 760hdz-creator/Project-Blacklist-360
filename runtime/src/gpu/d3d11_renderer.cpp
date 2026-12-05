@@ -623,6 +623,9 @@ struct DrawResources
         uint64_t iconFor = 0;
         // Guest bytes of level 0, 1, ...: fixed by the fetch constant (the key), so computed once.
         std::vector<uint32_t> levelBytes;
+        // Native BC upload (srv holds the raw blocks): the shader's 0x1000 | swizzle for the slot, 0 = identity
+        // or a CPU-converted (already swizzled) texture.
+        uint32_t nativeSwizzle = 0;
     };
     std::unordered_map<uint64_t, CachedTexture> textureCache;
     // Register state replayed from Frame::regWrites; applied = writes of the current frame done.
@@ -1106,6 +1109,16 @@ static size_t g_frameDrawBase = 0;
 
 static const uint8_t* PhysicalPtr(uint32_t physical) { return (const uint8_t*)GuestPtr(GuestPhysical(physical)); }
 
+static RenderCost g_renderCost; // render thread only
+RenderCost TakeRenderCost() { return std::exchange(g_renderCost, {}); }
+static double QpcMs()
+{
+    static const double toMs = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1000.0 / double(f.QuadPart); }();
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    return double(c.QuadPart) * toMs;
+}
+
 // Host texel bytes of a resolve copy that are bit-identical to the guest destination format's
 // (little-endian channels, red first); 0 = needs a conversion (not written back).
 static uint32_t WritebackBytes(DXGI_FORMAT host, uint32_t destFormat)
@@ -1296,7 +1309,10 @@ static void FlushPsExport(ID3D11DeviceContext* context, DrawResources& r)
         return;
     r.exportPending = false;
     D3D11_MAPPED_SUBRESOURCE map;
-    if (FAILED(context->Map(r.exportStaging.Get(), 0, D3D11_MAP_READ, 0, &map)))
+    const double mapStart = QpcMs();
+    const HRESULT mapped = context->Map(r.exportStaging.Get(), 0, D3D11_MAP_READ, 0, &map);
+    g_renderCost.exportMs += QpcMs() - mapStart;
+    if (FAILED(mapped))
         return;
     const uint8_t* data = static_cast<const uint8_t*>(map.pData);
     uint32_t lo, hi;
@@ -1622,7 +1638,6 @@ static uint64_t ProbeBytes(const uint8_t* p, size_t n)
 
 constexpr uint32_t kTexStableFrames = 4, kTexFullEvery = 16, kTexProbeEvery = 4; // kTexFullEvery % kTexProbeEvery == 0
 static struct { uint32_t probes = 0, skips = 0; uint64_t bytes = 0; } g_texHash; // SCDA_TRACE_TEXHASH counters (render thread)
-
 // The resolve's view for a w x h fetch: the whole texture, or a top-left crop copied after each resolve.
 static ID3D11ShaderResourceView* ResolvedView(ID3D11Device* device, ID3D11DeviceContext* context, DrawResources::Resolved& res, uint32_t w, uint32_t h)
 {
@@ -2737,6 +2752,12 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
                 srv = cached.srv;
             else if (hash)
             {
+                const double convertStart = QpcMs();
+                struct CostScope
+                {
+                    double start; uint64_t bytes;
+                    ~CostScope() { g_renderCost.textures++; g_renderCost.textureBytes += bytes; g_renderCost.textureMs += QpcMs() - start; }
+                } costScope{ convertStart, uint64_t(t.width) * t.height * (IsFloatTextureFormat(t.format) ? 16 : 4) };
                 const bool isFloat = IsFloatTextureFormat(t.format);
                 // SCDA_TRACE_CONVERT=<present>: log every texture conversion of that present and the next 2 (re-conversion hunting).
                 static const long long traceConvert = getenv("SCDA_TRACE_CONVERT") ? atoll(getenv("SCDA_TRACE_CONVERT")) : -1;
@@ -2757,126 +2778,189 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
                     }
                     RuntimeLog("[convert]   L0 %04x%s\n", uint32_t(HashBytes(guest, guestBytes)) & 0xFFFF, mips.c_str());
                 }
-                std::vector<float> floats = isFloat ? ConvertTextureFloat(t, guest) : std::vector<float>();
-                std::vector<uint32_t> texels = isFloat ? std::vector<uint32_t>() : ConvertTexture(t, guest);
-                if (promptStyle != PromptStyle::Xbox && PromptRedraw(cached.icon, promptStyle, texels, t.width, t.height))
-                    guestMips = false; // mips generated from the new icon
-                if (isFloat && getenv("SCDA_DUMP_TEXTURES")) // RGBA8 copy for the dump only
-                    for (size_t i = 0; i < floats.size(); i += 4)
-                        texels.push_back(ToUnorm8(floats[i]) | (ToUnorm8(floats[i + 1]) << 8) | (ToUnorm8(floats[i + 2]) << 16) | (ToUnorm8(floats[i + 3]) << 24));
-                // SCDA_DUMP_TEXTURES=<dir>: each converted texture once, as <physical>_<format>_<w>x<h>.bmp.
-                static const char* dumpDir = getenv("SCDA_DUMP_TEXTURES");
-                static std::unordered_set<uint64_t> dumped;
-                if (dumpDir && dumped.insert(key).second && dumped.size() < 2000)
+                // Native BC: DXT1 / DXT2_3 / DXT4_5 / DXN blocks are BC1 / BC2 / BC3 / BC5 once untiled and
+                // endian-swapped, so they upload as-is (no CPU decode; 1/8 - 1/4 of the RGBA8 size, less GPU
+                // bandwidth) and the shader applies the fetch swizzle. DXN: host (R, G) = (first block Y, second X),
+                // decoded channels (X, Y, Y, X) = host (G, R, R, G). Needs D3D's mip sizes (level 0 a multiple of 4)
+                // and guest mips or a single level (GenerateMips cannot write BC). Prompt icons, texture dumps and
+                // SCDA_MIP_CHECK keep the decode. SCDA_NO_NATIVE_BC=1: always decode (A/B).
+                static const bool noNativeBc = getenv("SCDA_NO_NATIVE_BC") != nullptr;
+                static const bool decodeOnly = getenv("SCDA_DUMP_TEXTURES") || getenv("SCDA_MIP_CHECK");
+                const DXGI_FORMAT bcFormat = t.format == 18 ? DXGI_FORMAT_BC1_UNORM : t.format == 19 ? DXGI_FORMAT_BC2_UNORM :
+                    t.format == 20 ? DXGI_FORMAT_BC3_UNORM : t.format == 49 ? DXGI_FORMAT_BC5_UNORM : DXGI_FORMAT_UNKNOWN;
+                const uint32_t bcLevels = t.mipMaxLevel + 1;
+                cached.nativeSwizzle = 0;
+                bool nativeDone = false;
+                if (!noNativeBc && !decodeOnly && bcFormat != DXGI_FORMAT_UNKNOWN && cached.icon < 0 && promptStyle == PromptStyle::Xbox &&
+                    t.width % 4 == 0 && t.height % 4 == 0 && (guestMips || bcLevels == 1))
                 {
-                    char name[96];
-                    snprintf(name, sizeof(name), "\\%08X_%u_%ux%u.bmp", t.physical, t.format, t.width, t.height);
-                    WriteBmp(dumpDir + std::string(name), texels, t.width, t.height);
-                    if ((t.offsetX | t.offsetY) && !isFloat) // packed-tail base: also as read from (0, 0)
+                    std::vector<std::vector<uint8_t>> blocks(bcLevels);
+                    std::vector<D3D11_SUBRESOURCE_DATA> bcInit(bcLevels);
+                    const uint32_t blockBytes = TextureElementBytes(t.format);
+                    bool ok = true;
+                    uint64_t total = 0;
+                    for (uint32_t level = 0; level < bcLevels && ok; level++)
                     {
-                        TextureFetch origin = t;
-                        origin.offsetX = origin.offsetY = 0;
-                        WriteBmp(dumpDir + std::string(name).replace(strlen(name) - 4, 4, "_at0.bmp"), ConvertTexture(origin, guest), t.width, t.height);
+                        const TextureFetch m = level ? TextureMipLevel(t, level) : t;
+                        ok = m.width == std::max(t.width >> level, 1u) && m.height == std::max(t.height >> level, 1u);
+                        if (!ok)
+                            break;
+                        blocks[level] = ExtractBlocks(m, level ? PhysicalPtr(m.physical) : guest);
+                        ok = !blocks[level].empty();
+                        bcInit[level] = { blocks[level].data(), ((m.width + 3) / 4) * blockBytes, 0 };
+                        total += blocks[level].size();
                     }
-                    uint32_t bytes = TextureGuestBytes(t), nonFF = 0;
-                    for (uint32_t i = 0; i < bytes; i++)
-                        nonFF += guest[i] != 0xFF;
-                    if (bytes <= 0x10000) // small textures also as raw guest bytes (level 0), for finding them in packages
-                        if (FILE* f = fopen((dumpDir + std::string(name).replace(strlen(name) - 4, 4, ".raw")).c_str(), "wb"))
-                        {
-                            fwrite(guest, 1, bytes, f);
-                            fclose(f);
-                        }
-                    RuntimeLog("[tex] %s fetch %08X %08X %08X %08X: %u of %u guest bytes not FF, first %02X%02X%02X%02X\n", name + 1,
-                        regs[kRegFetchConstants + slot * 6], regs[kRegFetchConstants + slot * 6 + 1], regs[kRegFetchConstants + slot * 6 + 2],
-                        regs[kRegFetchConstants + slot * 6 + 3], nonFF, bytes, guest[0], guest[1], guest[2], guest[3]);
-                }
-                D3D11_TEXTURE2D_DESC td{};
-                td.Width = t.width;
-                td.Height = t.height;
-                td.MipLevels = td.ArraySize = 1;
-                td.Format = isFloat ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
-                td.SampleDesc.Count = 1;
-                td.Usage = D3D11_USAGE_IMMUTABLE;
-                td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                const void* data = isFloat ? (const void*)floats.data() : texels.data();
-                const UINT rowPitch = t.width * (isFloat ? 16 : 4);
-                D3D11_SUBRESOURCE_DATA init{ data, rowPitch, 0 };
-                ComPtr<ID3D11Texture2D> tex;
-                // Guest mip chain (dword 4 mip_max_level, levels at dword 5 mip_address): the authored
-                // levels when readable as 2D, else generated on the GPU from level 0.
-                const uint32_t levels = t.mipMaxLevel + 1;
-                static const bool mipCheckBase = getenv("SCDA_MIP_CHECK") != nullptr;
-                if (mipCheckBase && (t.offsetX | t.offsetY))
-                    RuntimeLog("[mip] base %08X fmt %u %ux%u tiled %d at +(%u,%u) levels %u dword5 %08X\n", t.physical, t.format, t.width, t.height,
-                        t.tiled, t.offsetX, t.offsetY, levels, regs[kRegFetchConstants + slot * 6 + 5]);
-                if (guestMips)
-                {
-                    std::vector<std::vector<float>> mipFloats(levels);
-                    std::vector<std::vector<uint32_t>> mipTexels(levels);
-                    std::vector<D3D11_SUBRESOURCE_DATA> mipInit{ init };
-                    static const bool mipCheck = getenv("SCDA_MIP_CHECK") != nullptr;
-                    for (uint32_t level = 1; level < levels; level++)
+                    D3D11_TEXTURE2D_DESC bd{};
+                    bd.Width = t.width;
+                    bd.Height = t.height;
+                    bd.MipLevels = bcLevels;
+                    bd.ArraySize = 1;
+                    bd.Format = bcFormat;
+                    bd.SampleDesc.Count = 1;
+                    bd.Usage = D3D11_USAGE_IMMUTABLE;
+                    bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                    ComPtr<ID3D11Texture2D> bcTex;
+                    if (ok && SUCCEEDED(m_device->CreateTexture2D(&bd, bcInit.data(), &bcTex)) &&
+                        SUCCEEDED(m_device->CreateShaderResourceView(bcTex.Get(), nullptr, &srv)))
                     {
-                        const TextureFetch m = TextureMipLevel(t, level);
-                        const uint8_t* g = PhysicalPtr(m.physical);
-                        if (isFloat)
-                            mipFloats[level] = ConvertTextureFloat(m, g);
-                        else
-                            mipTexels[level] = ConvertTexture(m, g);
-                        mipInit.push_back({ isFloat ? (const void*)mipFloats[level].data() : mipTexels[level].data(), m.width * (isFloat ? 16 : 4), 0 });
-                        // SCDA_MIP_CHECK: mean |authored - 2x2 box of the level above| per channel (0-255);
-                        // a wrong layout reads unrelated bytes and scores far above a real downsample.
-                        const std::vector<uint32_t>& up = level == 1 ? texels : mipTexels[level - 1];
-                        const uint32_t uw = std::max(t.width >> (level - 1), 1u), uh = std::max(t.height >> (level - 1), 1u);
-                        if (mipCheck && !isFloat && up.size() == size_t(uw) * uh)
+                        uint32_t swizzle = 0;
+                        for (uint32_t i = 0; i < 4; i++)
                         {
-                            uint64_t sum = 0, alphaSum = 0;
-                            for (uint32_t y = 0; y < m.height; y++)
-                                for (uint32_t x = 0; x < m.width; x++)
-                                    for (uint32_t c = 0; c < 32; c += 8)
-                                    {
-                                        uint32_t box = 0;
-                                        for (uint32_t k = 0; k < 4; k++)
-                                            box += (up[size_t(std::min(y * 2 + k / 2, uh - 1)) * uw + std::min(x * 2 + k % 2, uw - 1)] >> c) & 0xFF;
-                                        const uint32_t d = uint32_t(std::abs(int((mipTexels[level][size_t(y) * m.width + x] >> c) & 0xFF) - int(box / 4)));
-                                        sum += d;
-                                        alphaSum += c == 24 ? d : 0;
-                                    }
-                            RuntimeLog("[mip] %08X fmt %u %ux%u tiled %d packed %d level %u %ux%u at %08X +(%u,%u) diff %.1f alpha %.1f\n", t.physical,
-                                t.format, t.width, t.height, t.tiled, t.packedMips, level, m.width, m.height, m.physical, m.offsetX, m.offsetY,
-                                double(sum) / (m.width * m.height * 4.0), double(alphaSum) / (m.width * m.height));
+                            uint32_t c = (t.swizzle >> (i * 3)) & 7;
+                            if (t.format == 49 && c < 4)
+                                c = c == 0 || c == 3 ? 1 : 0;
+                            swizzle |= c << (i * 3);
                         }
-                    }
-                    td.MipLevels = levels;
-                    if (SUCCEEDED(m_device->CreateTexture2D(&td, mipInit.data(), &tex)))
-                        m_device->CreateShaderResourceView(tex.Get(), nullptr, &srv);
-                }
-                else if (levels > 1)
-                {
-                    td.MipLevels = levels;
-                    td.Usage = D3D11_USAGE_DEFAULT;
-                    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-                    td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
-                    if (SUCCEEDED(m_device->CreateTexture2D(&td, nullptr, &tex)) && SUCCEEDED(m_device->CreateShaderResourceView(tex.Get(), nullptr, &srv)))
-                    {
-                        m_context->UpdateSubresource(tex.Get(), 0, nullptr, data, rowPitch, 0);
-                        m_context->GenerateMips(srv.Get());
+                        cached.nativeSwizzle = swizzle == 0x688 ? 0 : 0x1000 | swizzle;
+                        costScope.bytes = total;
+                        nativeDone = true;
                     }
                     else
-                    {
-                        tex.Reset();
                         srv.Reset();
-                    }
                 }
-                if (!srv)
+                if (!nativeDone)
                 {
-                    td.MipLevels = 1;
+                    std::vector<float> floats = isFloat ? ConvertTextureFloat(t, guest) : std::vector<float>();
+                    std::vector<uint32_t> texels = isFloat ? std::vector<uint32_t>() : ConvertTexture(t, guest);
+                    if (promptStyle != PromptStyle::Xbox && PromptRedraw(cached.icon, promptStyle, texels, t.width, t.height))
+                        guestMips = false; // mips generated from the new icon
+                    if (isFloat && getenv("SCDA_DUMP_TEXTURES")) // RGBA8 copy for the dump only
+                        for (size_t i = 0; i < floats.size(); i += 4)
+                            texels.push_back(ToUnorm8(floats[i]) | (ToUnorm8(floats[i + 1]) << 8) | (ToUnorm8(floats[i + 2]) << 16) | (ToUnorm8(floats[i + 3]) << 24));
+                    // SCDA_DUMP_TEXTURES=<dir>: each converted texture once, as <physical>_<format>_<w>x<h>.bmp.
+                    static const char* dumpDir = getenv("SCDA_DUMP_TEXTURES");
+                    static std::unordered_set<uint64_t> dumped;
+                    if (dumpDir && dumped.insert(key).second && dumped.size() < 2000)
+                    {
+                        char name[96];
+                        snprintf(name, sizeof(name), "\\%08X_%u_%ux%u.bmp", t.physical, t.format, t.width, t.height);
+                        WriteBmp(dumpDir + std::string(name), texels, t.width, t.height);
+                        if ((t.offsetX | t.offsetY) && !isFloat) // packed-tail base: also as read from (0, 0)
+                        {
+                            TextureFetch origin = t;
+                            origin.offsetX = origin.offsetY = 0;
+                            WriteBmp(dumpDir + std::string(name).replace(strlen(name) - 4, 4, "_at0.bmp"), ConvertTexture(origin, guest), t.width, t.height);
+                        }
+                        uint32_t bytes = TextureGuestBytes(t), nonFF = 0;
+                        for (uint32_t i = 0; i < bytes; i++)
+                            nonFF += guest[i] != 0xFF;
+                        if (bytes <= 0x10000) // small textures also as raw guest bytes (level 0), for finding them in packages
+                            if (FILE* f = fopen((dumpDir + std::string(name).replace(strlen(name) - 4, 4, ".raw")).c_str(), "wb"))
+                            {
+                                fwrite(guest, 1, bytes, f);
+                                fclose(f);
+                            }
+                        RuntimeLog("[tex] %s fetch %08X %08X %08X %08X: %u of %u guest bytes not FF, first %02X%02X%02X%02X\n", name + 1,
+                            regs[kRegFetchConstants + slot * 6], regs[kRegFetchConstants + slot * 6 + 1], regs[kRegFetchConstants + slot * 6 + 2],
+                            regs[kRegFetchConstants + slot * 6 + 3], nonFF, bytes, guest[0], guest[1], guest[2], guest[3]);
+                    }
+                    D3D11_TEXTURE2D_DESC td{};
+                    td.Width = t.width;
+                    td.Height = t.height;
+                    td.MipLevels = td.ArraySize = 1;
+                    td.Format = isFloat ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+                    td.SampleDesc.Count = 1;
                     td.Usage = D3D11_USAGE_IMMUTABLE;
                     td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                    td.MiscFlags = 0;
-                    if (SUCCEEDED(m_device->CreateTexture2D(&td, &init, &tex)))
-                        m_device->CreateShaderResourceView(tex.Get(), nullptr, &srv);
+                    const void* data = isFloat ? (const void*)floats.data() : texels.data();
+                    const UINT rowPitch = t.width * (isFloat ? 16 : 4);
+                    D3D11_SUBRESOURCE_DATA init{ data, rowPitch, 0 };
+                    ComPtr<ID3D11Texture2D> tex;
+                    // Guest mip chain (dword 4 mip_max_level, levels at dword 5 mip_address): the authored
+                    // levels when readable as 2D, else generated on the GPU from level 0.
+                    const uint32_t levels = t.mipMaxLevel + 1;
+                    static const bool mipCheckBase = getenv("SCDA_MIP_CHECK") != nullptr;
+                    if (mipCheckBase && (t.offsetX | t.offsetY))
+                        RuntimeLog("[mip] base %08X fmt %u %ux%u tiled %d at +(%u,%u) levels %u dword5 %08X\n", t.physical, t.format, t.width, t.height,
+                            t.tiled, t.offsetX, t.offsetY, levels, regs[kRegFetchConstants + slot * 6 + 5]);
+                    if (guestMips)
+                    {
+                        std::vector<std::vector<float>> mipFloats(levels);
+                        std::vector<std::vector<uint32_t>> mipTexels(levels);
+                        std::vector<D3D11_SUBRESOURCE_DATA> mipInit{ init };
+                        static const bool mipCheck = getenv("SCDA_MIP_CHECK") != nullptr;
+                        for (uint32_t level = 1; level < levels; level++)
+                        {
+                            const TextureFetch m = TextureMipLevel(t, level);
+                            const uint8_t* g = PhysicalPtr(m.physical);
+                            if (isFloat)
+                                mipFloats[level] = ConvertTextureFloat(m, g);
+                            else
+                                mipTexels[level] = ConvertTexture(m, g);
+                            mipInit.push_back({ isFloat ? (const void*)mipFloats[level].data() : mipTexels[level].data(), m.width * (isFloat ? 16 : 4), 0 });
+                            // SCDA_MIP_CHECK: mean |authored - 2x2 box of the level above| per channel (0-255);
+                            // a wrong layout reads unrelated bytes and scores far above a real downsample.
+                            const std::vector<uint32_t>& up = level == 1 ? texels : mipTexels[level - 1];
+                            const uint32_t uw = std::max(t.width >> (level - 1), 1u), uh = std::max(t.height >> (level - 1), 1u);
+                            if (mipCheck && !isFloat && up.size() == size_t(uw) * uh)
+                            {
+                                uint64_t sum = 0, alphaSum = 0;
+                                for (uint32_t y = 0; y < m.height; y++)
+                                    for (uint32_t x = 0; x < m.width; x++)
+                                        for (uint32_t c = 0; c < 32; c += 8)
+                                        {
+                                            uint32_t box = 0;
+                                            for (uint32_t k = 0; k < 4; k++)
+                                                box += (up[size_t(std::min(y * 2 + k / 2, uh - 1)) * uw + std::min(x * 2 + k % 2, uw - 1)] >> c) & 0xFF;
+                                            const uint32_t d = uint32_t(std::abs(int((mipTexels[level][size_t(y) * m.width + x] >> c) & 0xFF) - int(box / 4)));
+                                            sum += d;
+                                            alphaSum += c == 24 ? d : 0;
+                                        }
+                                RuntimeLog("[mip] %08X fmt %u %ux%u tiled %d packed %d level %u %ux%u at %08X +(%u,%u) diff %.1f alpha %.1f\n", t.physical,
+                                    t.format, t.width, t.height, t.tiled, t.packedMips, level, m.width, m.height, m.physical, m.offsetX, m.offsetY,
+                                    double(sum) / (m.width * m.height * 4.0), double(alphaSum) / (m.width * m.height));
+                            }
+                        }
+                        td.MipLevels = levels;
+                        if (SUCCEEDED(m_device->CreateTexture2D(&td, mipInit.data(), &tex)))
+                            m_device->CreateShaderResourceView(tex.Get(), nullptr, &srv);
+                    }
+                    else if (levels > 1)
+                    {
+                        td.MipLevels = levels;
+                        td.Usage = D3D11_USAGE_DEFAULT;
+                        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+                        td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+                        if (SUCCEEDED(m_device->CreateTexture2D(&td, nullptr, &tex)) && SUCCEEDED(m_device->CreateShaderResourceView(tex.Get(), nullptr, &srv)))
+                        {
+                            m_context->UpdateSubresource(tex.Get(), 0, nullptr, data, rowPitch, 0);
+                            m_context->GenerateMips(srv.Get());
+                        }
+                        else
+                        {
+                            tex.Reset();
+                            srv.Reset();
+                        }
+                    }
+                    if (!srv)
+                    {
+                        td.MipLevels = 1;
+                        td.Usage = D3D11_USAGE_IMMUTABLE;
+                        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                        td.MiscFlags = 0;
+                        if (SUCCEEDED(m_device->CreateTexture2D(&td, &init, &tex)))
+                            m_device->CreateShaderResourceView(tex.Get(), nullptr, &srv);
+                    }
                 }
                 cached.srv = srv;
                 cached.hash = hash;
@@ -2884,7 +2968,11 @@ void D3D11Renderer::BindRegisterState(const RegisterFile& regs, uint32_t texSlot
             it = r.textures.emplace(key, srv).first;
         }
         if (it->second)
+        {
             srvs[slot] = it->second.Get();
+            if (auto c = r.textureCache.find(key); c != r.textureCache.end() && c->second.nativeSwizzle && c->second.srv == it->second)
+                shared.texSwizzle[slot] = c->second.nativeSwizzle;
+        }
     }
     // b2 only when the final payload differs from the last upload (SCDA_NO_CB_SKIP=1: always).
     static const bool noCbSkip = getenv("SCDA_NO_CB_SKIP") != nullptr;
@@ -3137,6 +3225,7 @@ static void ProbeEnd(ID3D11DeviceContext* context)
 void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
 {
     BL_ZONE("draw");
+    struct DrawCost { double t0 = QpcMs(); ~DrawCost() { g_renderCost.drawMs += QpcMs() - t0; } } drawCost;
     DrawResources& r = *m_draw;
     ApplyRegisterWrites(frame, d.regWritesEnd);
     if (RegDedupCheck() && ConstantsHash(r.regs) != d.constantsHash)
@@ -3604,16 +3693,26 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
     auto& vs = r.vs[d.vs->hash];
     if (!vs)
     {
+        const double t0 = QpcMs();
         const CompiledShader* c = GetCompiledShaderAsync(*d.vs, cacheDir);
         if (c && c->ok)
+        {
             m_device->CreateVertexShader(c->bytecode.data(), c->bytecode.size(), nullptr, &vs);
+            g_renderCost.shaders++;
+        }
+        g_renderCost.shaderMs += QpcMs() - t0;
     }
     auto& ps = r.ps[d.ps->hash];
     if (!ps)
     {
+        const double t0 = QpcMs();
         const CompiledShader* c = GetCompiledShaderAsync(*d.ps, cacheDir);
         if (c && c->ok)
+        {
             m_device->CreatePixelShader(c->bytecode.data(), c->bytecode.size(), nullptr, &ps);
+            g_renderCost.shaders++;
+        }
+        g_renderCost.shaderMs += QpcMs() - t0;
     }
     if (!vs || !ps)
     {
@@ -4271,6 +4370,7 @@ void D3D11Renderer::PollQueries()
 void D3D11Renderer::ExecuteResolve(const Resolve& res)
 {
     BL_ZONE("resolve");
+    struct ResolveCost { double t0 = QpcMs(); ~ResolveCost() { g_renderCost.resolveMs += QpcMs() - t0; } } resolveCost;
     DrawResources& r = *m_draw;
     ColorTarget* source = ColorTargetFor(m_device, m_context, r, EdramColorKey(res.colorInfo, res.surfaceInfo));
     // The copy source: the colour target, or for a depth resolve its depth plane as R32_FLOAT.

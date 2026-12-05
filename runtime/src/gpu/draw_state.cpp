@@ -581,6 +581,29 @@ uint64_t BlockLinearHash(const TextureFetch& t, const uint8_t* guest)
     return h;
 }
 
+std::vector<uint8_t> ExtractBlocks(const TextureFetch& t, const uint8_t* guest)
+{
+    if (!IsBlockCompressed(t.format))
+        return {};
+    const uint32_t bytes = TextureElementBytes(t.format), log2 = Log2(bytes), bw = (t.width + 3) / 4, bh = (t.height + 3) / 4;
+    uint32_t pitch, height;
+    ElementGrid(t, pitch, height);
+    std::vector<uint8_t> out(size_t(bw) * bh * bytes);
+    uint8_t* o = out.data();
+    for (uint32_t by = 0; by < bh; by++)
+        for (uint32_t bx = 0; bx < bw; bx++, o += bytes)
+        {
+            const uint32_t ex = bx + t.offsetX, ey = by + t.offsetY;
+            const uint32_t index = t.tiled ? TiledTexelIndex(ex, ey, pitch, log2) : ey * pitch + ex;
+            uint32_t d[4];
+            memcpy(d, guest + size_t(index) * bytes, bytes);
+            for (uint32_t i = 0; i < bytes / 4; i++)
+                d[i] = SwapDword(d[i], t.endian);
+            memcpy(o, d, bytes);
+        }
+    return out;
+}
+
 std::vector<uint32_t> ConvertTexture(const TextureFetch& t, const uint8_t* guest)
 {
     std::vector<uint32_t> out(size_t(t.width) * t.height);
