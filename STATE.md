@@ -5,20 +5,23 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## 2026-12-05 ~afternoon: PERFORMANCE / SMOOTHNESS PASS (user: "polish, smoother, more optimized")
+## 2026-12-05 ~2:30 AM: PERFORMANCE / SMOOTHNESS PASS (user: "polish, smoother, more optimized")
 - Bench: scratch/perf_run.sh NAME SAVE ROUTE DELAY SECS (fresh LOCALAPPDATA + Tracy capture + report), m1_start
   route_m1.txt 150 60 = Benghazi market. User settings copy: scratch/perf_settings60.ini (Scale 4, 60 fps, NIS);
   _s1 / _s3 = Scale 1 / 3. User's display: 4K 240 Hz on the 4080S (primary, DPI-scaled); test monitor is on the AMD iGPU.
 - Results (m1 market fps avg / 1% low): Scale 1 43.4 -> 56.2 / 46.4; Scale 4 31.1/27.8 -> 33.7/30.5; Scale 3 45.2/39.4.
 - a7b16a2 DEPTH WRITEBACK OFF: every depth resolve <= 512x256 did a blocking GPU readback (new staging texture +
-  Map). It ran at Scale 4 too (small targets stay scale 1). Visibility is GPU memexport, so nothing needs it;
-  draw-count A/B (SCDA_TRACE_PRESENT_COST, scratch/pcost_sum.py): S_BLO +4% draws without it (less CPU culling,
+  Map). It ran at Scale 4 too (small targets stay scale 1). Some CPU culling reads it (object visibility is the
+  GPU memexport); draw-count A/B (SCDA_TRACE_PRESENT_COST, scratch/pcost_sum.py): S_BLO +4% draws without it (less CPU culling,
   conservative, nothing missing), S_CHE same; frames 6000/9000 identical. SCDA_DEPTH_WRITEBACK=131072 = old.
 - 3d08bb9 NATIVE BC: DXT1/3/5/DXN uploaded as BC1/2/3/5 (ExtractBlocks, draw_state.cpp), swizzle in the shader
   (CachedTexture::nativeSwizzle -> shared.texSwizzle; DXN host (G,R,R,G)). The user's prologue hitches (136-176 ms,
   boot407 frames 29934/31773) were 123-163 ms of CPU texture decode; boot408 same route: gone. replay_check
   <= 0.54% pixels (BC rounding on specular), re-baselined. SCDA_NO_NATIVE_BC=1 = old. Fallback: non-x4 sizes,
   generated mips, prompt icons, SCDA_DUMP_TEXTURES / SCDA_MIP_CHECK.
+- NOT reproduced: the user's worst hitches (out/user1: 736 ms at 11907, 663 ms at 25515, 749 ms at 36656, their
+  own play). Next user log will name the cause. Open: writeback-off sweep of the other 11 maps (optional);
+  async writeback (2-frame-late staging ring, DO_NOT_WAIT) as the proper fix.
 - [hitch] lines now split the time: textures (count, MB, ms), shader objects, memexport wait, all draws, resolves.
   Remaining: frame 519 (boot, 130 ms, none of those categories; 22 shaders pending) - not chased.
 - f41696a SCDA_GPU_TIMING=1 ([gputime] top 25 by pixel shader / resolve kind, timestamps read 3 presents late) and

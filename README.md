@@ -231,6 +231,11 @@ default. QUIT GAME in the pause menu closes the game.
   the settings as a full-screen page styled like the game's pause screens. New QUIT GAME item below QUIT TO
   TITLE SCREEN closes the game. The items are added where the game builds its pause list, so they look and
   move like the game's own. SCDA_NATIVE_PAUSE_MENU=1 keeps the original menu.
+- **Faster and smoother.** Mission 1 (Benghazi market), average fps: Scale 1 43 -> 56, Scale 3 45, Scale 4
+  31 -> 34 (1% lows 28 -> 30). A blocking GPU readback on every depth copy is gone, depth copies only cover the
+  area the game asks for, and textures upload in their compressed form (BC1/2/3/5) instead of being decoded on
+  the CPU: the 120-180 ms stutters when a new scene appears are gone and textures use 4-8x less video memory.
+  Stutter lines in the log now say where the time went; SCDA_GPU_TIMING=1 lists GPU time per shader.
 
 </details>
 

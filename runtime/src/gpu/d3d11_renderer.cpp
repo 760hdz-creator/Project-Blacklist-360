@@ -4912,10 +4912,11 @@ void D3D11Renderer::ExecuteResolve(const Resolve& res)
                     const long long n = v ? atoll(v) : 0;
                     return uint64_t(n == 1 ? 4096 : std::max(n, 0ll));
                 }();
-                // Depth resolves: off by default. Blacklist's visibility runs on the GPU (PS memexport against the
-                // host Hi-Z pyramid), so nothing reads these in guest memory; the old 512x256 writeback was a
-                // blocking readback each resolve (Scale 1 mission 1: 43 -> 56 fps without it, frames unchanged).
-                // Scale 2+ never wrote them back. SCDA_DEPTH_WRITEBACK=<n>: texel limit (old default 131072).
+                // Depth resolves: off by default. The old 512x256 writeback was a blocking readback per resolve (Scale 1
+                // mission 1: 43 -> 56 fps without it). Some CPU culling does read it: without it S_BLO draws ~4% more
+                // (more conservative culling, nothing missing in the maps checked; object visibility itself is the GPU
+                // memexport). shortcut: an async staging ring would keep the culling. SCDA_DEPTH_WRITEBACK=<n>: texel
+                // limit (old default 131072).
                 static const uint64_t depthWritebackMax = getenv("SCDA_DEPTH_WRITEBACK") ? atoll(getenv("SCDA_DEPTH_WRITEBACK")) : 0;
                 const uint64_t limit = ResolveFromDepth(res) ? depthWritebackMax : writebackMax;
                 if (limit && srcScale == 1.0f && uint64_t(x1 - x0) * uint64_t(y1 - y0) <= limit)
