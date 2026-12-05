@@ -15,6 +15,7 @@
 #include <wrl/client.h>
 #include <dxgi1_6.h>
 #include <gpu/d3d11_renderer.h>
+#include <gpu/frame_capture.h>
 #include <gpu/draw_state.h>
 #include <prompts.h>
 #include <gpu/gamma_ramp.h>
@@ -1860,6 +1861,253 @@ const RegisterFile& D3D11Renderer::Registers() const
     return m_draw ? m_draw->regs : none;
 }
 
+// Frame capture v2 (frame_capture.h): host-only state that later frames read, saved at capture start and
+// restored before a replay: EDRAM stand-in targets (colour, depth) and resolve copies. Everything else the
+// renderer keeps (texture cache, vertex uploads, depth copies/pyramids) is rebuilt from guest memory.
+namespace
+{
+constexpr uint32_t kHostStateMagic = 0x54534842; // "BHST"
+constexpr uint32_t kHostStateVersion = 2; // 2: texels packed (WritePacked)
+
+uint32_t RawTexelBytes(DXGI_FORMAT f)
+{
+    switch (f)
+    {
+    case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R10G10B10A2_UNORM: case DXGI_FORMAT_R32_FLOAT:
+    case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_R11G11B10_FLOAT: case DXGI_FORMAT_R16G16_FLOAT:
+        return 4;
+    case DXGI_FORMAT_R16G16B16A16_FLOAT: case DXGI_FORMAT_R32G32_FLOAT: case DXGI_FORMAT_R32G8X24_TYPELESS:
+        return 8;
+    default:
+        return 0;
+    }
+}
+
+// Texture -> tightly packed rows (width x texel bytes). False for formats RawTexelBytes does not know.
+bool ReadRawTexture(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* tex, D3D11_TEXTURE2D_DESC& td,
+    std::vector<uint8_t>& out)
+{
+    tex->GetDesc(&td);
+    const uint32_t bpp = RawTexelBytes(td.Format);
+    if (!bpp)
+        return false;
+    D3D11_TEXTURE2D_DESC sd = td;
+    sd.Usage = D3D11_USAGE_STAGING;
+    sd.BindFlags = 0;
+    sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    sd.MiscFlags = 0;
+    ComPtr<ID3D11Texture2D> staging;
+    if (FAILED(device->CreateTexture2D(&sd, nullptr, &staging)))
+        return false;
+    context->CopyResource(staging.Get(), tex);
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &m)))
+        return false;
+    const size_t row = size_t(td.Width) * bpp;
+    out.resize(row * td.Height);
+    for (uint32_t y = 0; y < td.Height; y++)
+        memcpy(out.data() + y * row, (const uint8_t*)m.pData + size_t(y) * m.RowPitch, row);
+    context->Unmap(staging.Get(), 0);
+    return true;
+}
+
+// Packed rows -> tex (same size and format group) through an initial-data copy source: depth-stencil
+// resources cannot take UpdateSubresource.
+bool WriteRawTexture(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* tex, const std::vector<uint8_t>& data)
+{
+    D3D11_TEXTURE2D_DESC td;
+    tex->GetDesc(&td);
+    const uint32_t bpp = RawTexelBytes(td.Format);
+    if (!bpp || data.size() != size_t(td.Width) * bpp * td.Height)
+        return false;
+    D3D11_TEXTURE2D_DESC sd = td;
+    sd.Usage = D3D11_USAGE_DEFAULT;
+    sd.BindFlags = 0;
+    sd.CPUAccessFlags = 0;
+    sd.MiscFlags = 0;
+    D3D11_SUBRESOURCE_DATA init{ data.data(), td.Width * bpp, 0 };
+    ComPtr<ID3D11Texture2D> source;
+    if (FAILED(device->CreateTexture2D(&sd, &init, &source)))
+        return false;
+    context->CopyResource(tex, source.Get());
+    return true;
+}
+
+template <class T> void PutPod(FILE* f, const T& v) { fwrite(&v, sizeof(v), 1, f); }
+template <class T> bool GetPod(FILE* f, T& v) { return fread(&v, sizeof(v), 1, f) == 1; }
+void PutBytes(FILE* f, const std::vector<uint8_t>& v) { WritePacked(f, v.data(), v.size()); }
+bool GetBytes(FILE* f, std::vector<uint8_t>& v) { return ReadPacked(f, v); }
+} // namespace
+
+bool D3D11Renderer::SaveHostState(const std::string& path)
+{
+    if (!m_draw)
+        return false;
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f)
+        return false;
+    DrawResources& r = *m_draw;
+    PutPod(f, kHostStateMagic);
+    PutPod(f, kHostStateVersion);
+    PutPod(f, r.scale);
+    uint32_t saved[3] = {}, skipped = 0;
+    std::vector<uint8_t> data;
+    D3D11_TEXTURE2D_DESC td;
+    // Colour targets: key, texels.
+    PutPod(f, uint32_t(r.colorTargets.size()));
+    for (auto& [key, t] : r.colorTargets)
+    {
+        const bool ok = ReadRawTexture(m_device, m_context, t.texture.Get(), td, data);
+        PutPod(f, key);
+        PutPod(f, uint8_t(ok));
+        if (ok)
+            PutBytes(f, data), saved[0]++;
+        else
+            skipped++;
+    }
+    // Depth targets: key, D32_S8X24 texels (8 bytes).
+    PutPod(f, uint32_t(r.depthTargets.size()));
+    for (auto& [key, dsv] : r.depthTargets)
+    {
+        ComPtr<ID3D11Resource> res;
+        ComPtr<ID3D11Texture2D> tex;
+        dsv->GetResource(&res);
+        const bool ok = SUCCEEDED(res.As(&tex)) && ReadRawTexture(m_device, m_context, tex.Get(), td, data);
+        PutPod(f, key);
+        PutPod(f, uint8_t(ok));
+        if (ok)
+            PutBytes(f, data), saved[1]++;
+        else
+            skipped++;
+    }
+    // Resolve copies: base, description, texels.
+    PutPod(f, uint32_t(r.resolved.size()));
+    for (auto& [base, res] : r.resolved)
+    {
+        const bool ok = res.texture && ReadRawTexture(m_device, m_context, res.texture.Get(), td, data);
+        PutPod(f, base);
+        PutPod(f, uint8_t(ok));
+        if (!ok)
+        {
+            skipped++;
+            continue;
+        }
+        PutPod(f, res.width);
+        PutPod(f, res.height);
+        PutPod(f, res.scale);
+        PutPod(f, uint32_t(res.format));
+        PutPod(f, res.rowBytes);
+        PutPod(f, res.destFormat);
+        PutPod(f, uint8_t(res.destSwap));
+        PutPod(f, td.Width);
+        PutPod(f, td.Height);
+        PutPod(f, uint8_t(res.uav != nullptr));
+        PutBytes(f, data);
+        saved[2]++;
+    }
+    const bool ok = !ferror(f);
+    fclose(f);
+    RuntimeLog("[capture] host state %s: %u colour, %u depth targets, %u resolve copies (%u skipped)%s\n", path.c_str(),
+        saved[0], saved[1], saved[2], skipped, ok ? "" : " WRITE ERROR");
+    return ok;
+}
+
+bool D3D11Renderer::LoadHostState(const std::string& path)
+{
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f || !m_draw)
+    {
+        if (f)
+            fclose(f);
+        RuntimeLog("[replay] no host state %s: warm-up frames needed\n", path.c_str());
+        return false;
+    }
+    DrawResources& r = *m_draw;
+    uint32_t magic = 0, version = 0, loaded[3] = {}, failed = 0;
+    float scale = 0;
+    bool ok = GetPod(f, magic) && GetPod(f, version) && GetPod(f, scale) && magic == kHostStateMagic && version == kHostStateVersion;
+    if (ok && scale != r.scale)
+    {
+        RuntimeLog("[replay] host state was saved at Scale %g, this run is Scale %g: not loaded (use the capture's SCDA_SETTINGS)\n", scale, r.scale);
+        ok = false;
+    }
+    std::vector<uint8_t> data;
+    uint32_t n = 0;
+    ok = ok && GetPod(f, n);
+    for (uint32_t i = 0; ok && i < n; i++)
+    {
+        uint32_t key;
+        uint8_t has;
+        ok = GetPod(f, key) && GetPod(f, has) && (!has || GetBytes(f, data));
+        if (ok && has)
+        {
+            ColorTarget* t = ColorTargetFor(m_device, m_context, r, key);
+            if (t && WriteRawTexture(m_device, m_context, t->texture.Get(), data))
+                loaded[0]++;
+            else
+                failed++;
+        }
+    }
+    ok = ok && GetPod(f, n);
+    for (uint32_t i = 0; ok && i < n; i++)
+    {
+        uint32_t key;
+        uint8_t has;
+        ok = GetPod(f, key) && GetPod(f, has) && (!has || GetBytes(f, data));
+        if (ok && has)
+        {
+            ComPtr<ID3D11Resource> res;
+            ComPtr<ID3D11Texture2D> tex;
+            ID3D11DepthStencilView* dsv = DepthTargetFor(m_device, m_context, r, key);
+            if (dsv)
+                dsv->GetResource(&res);
+            if (res && SUCCEEDED(res.As(&tex)) && WriteRawTexture(m_device, m_context, tex.Get(), data))
+                loaded[1]++;
+            else
+                failed++;
+        }
+    }
+    ok = ok && GetPod(f, n);
+    for (uint32_t i = 0; ok && i < n; i++)
+    {
+        uint32_t base, format, texW, texH;
+        uint8_t has, swap, uav;
+        ok = GetPod(f, base) && GetPod(f, has);
+        if (!ok || !has)
+            continue;
+        DrawResources::Resolved dst;
+        ok = GetPod(f, dst.width) && GetPod(f, dst.height) && GetPod(f, dst.scale) && GetPod(f, format) && GetPod(f, dst.rowBytes) &&
+            GetPod(f, dst.destFormat) && GetPod(f, swap) && GetPod(f, texW) && GetPod(f, texH) && GetPod(f, uav) && GetBytes(f, data);
+        if (!ok)
+            break;
+        dst.format = DXGI_FORMAT(format);
+        dst.destSwap = swap != 0;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = texW;
+        td.Height = texH;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = dst.format;
+        td.SampleDesc.Count = 1;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | (uav ? D3D11_BIND_UNORDERED_ACCESS : 0);
+        const uint32_t bpp = RawTexelBytes(dst.format);
+        D3D11_SUBRESOURCE_DATA init{ data.data(), texW * bpp, 0 };
+        if (bpp && data.size() == size_t(texW) * bpp * texH && SUCCEEDED(m_device->CreateTexture2D(&td, &init, &dst.texture)) &&
+            SUCCEEDED(m_device->CreateShaderResourceView(dst.texture.Get(), nullptr, &dst.srv)) &&
+            (!uav || SUCCEEDED(m_device->CreateUnorderedAccessView(dst.texture.Get(), nullptr, &dst.uav))))
+        {
+            dst.version = 1;
+            r.resolved[base] = std::move(dst);
+            loaded[2]++;
+        }
+        else
+            failed++;
+    }
+    fclose(f);
+    RuntimeLog("[replay] host state %s: %u colour, %u depth targets, %u resolve copies loaded, %u failed%s\n", path.c_str(),
+        loaded[0], loaded[1], loaded[2], failed, ok ? "" : " (BAD FILE: stopped early)");
+    return ok;
+}
+
 void D3D11Renderer::LoadReplayState(const RegisterFile& regs, uint64_t presented)
 {
     m_presented = presented;
@@ -2790,6 +3038,102 @@ void D3D11Renderer::TraceOutputMerger(DrawResources& r)
             bd.RenderTarget[0].RenderTargetWriteMask, vp.Width, vp.Height, aliased);
 }
 
+// SCDA_PROBE=<presented>,<draw> (tools/shader_probe.py): for that one draw, a structured buffer of 4096
+// float4 at PS u6 that an instrumented SCDA_HLSL_OVERRIDE shader fills at one pixel (element 0 = hit marker,
+// then one element per probed instruction); read back after the draw and logged as [probe] lines.
+namespace
+{
+struct Probe
+{
+    unsigned long long presented = ~0ull;
+    unsigned draw = ~0u;
+    ComPtr<ID3D11Buffer> buffer, staging;
+    ComPtr<ID3D11UnorderedAccessView> uav;
+};
+Probe& ProbeConfig()
+{
+    static Probe p = []
+    {
+        Probe p;
+        if (const char* s = getenv("SCDA_PROBE"))
+            sscanf(s, "%llu,%u", &p.presented, &p.draw);
+        return p;
+    }();
+    return p;
+}
+constexpr uint32_t kProbeSlots = 4096;
+} // namespace
+
+static bool ProbeBegin(ID3D11Device* device, ID3D11DeviceContext* context, uint64_t presented, unsigned draw, const DrawCall& d,
+    const RegisterFile& regs)
+{
+    Probe& p = ProbeConfig();
+    if (presented != p.presented || draw != p.draw)
+        return false;
+    // Window offset (PA_SU_SC_MODE_CNTL bit 16): the shader sees surface pixels = window pixel + offset.
+    const uint32_t wo = regs[kRegPaScWindowOffset];
+    const bool useOffset = (regs[0x2205] >> 16) & 1;
+    RuntimeLog("[probe] window offset %d %d surface %08X\n", useOffset ? int32_t(wo << 17) >> 17 : 0, useOffset ? int32_t(wo << 1) >> 17 : 0,
+        regs[kRegRbSurfaceInfo]);
+    RuntimeLog("[probe] present %llu draw %u vs %016llx ps %016llx\n", (unsigned long long)presented, draw,
+        (unsigned long long)(d.vs ? d.vs->hash : 0), (unsigned long long)(d.ps ? d.ps->hash : 0));
+    if (!p.buffer)
+    {
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = kProbeSlots * 16;
+        bd.Usage = D3D11_USAGE_DEFAULT;
+        bd.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        bd.StructureByteStride = 16;
+        D3D11_UNORDERED_ACCESS_VIEW_DESC ud{};
+        ud.Format = DXGI_FORMAT_UNKNOWN;
+        ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+        ud.Buffer.NumElements = kProbeSlots;
+        D3D11_BUFFER_DESC sd = bd;
+        sd.Usage = D3D11_USAGE_STAGING;
+        sd.BindFlags = 0;
+        sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(device->CreateBuffer(&bd, nullptr, &p.buffer)) || FAILED(device->CreateUnorderedAccessView(p.buffer.Get(), &ud, &p.uav)) ||
+            FAILED(device->CreateBuffer(&sd, nullptr, &p.staging)))
+        {
+            RuntimeLog("[probe] cannot create the probe buffer\n");
+            return false;
+        }
+    }
+    const UINT zero[4] = {};
+    context->ClearUnorderedAccessViewUint(p.uav.Get(), zero);
+    ID3D11UnorderedAccessView* uav = p.uav.Get();
+    context->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL, nullptr, nullptr, 6, 1, &uav, nullptr);
+    return true;
+}
+
+static void ProbeEnd(ID3D11DeviceContext* context)
+{
+    Probe& p = ProbeConfig();
+    ID3D11UnorderedAccessView* none = nullptr;
+    context->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL, nullptr, nullptr, 6, 1, &none, nullptr);
+    context->CopyResource(p.staging.Get(), p.buffer.Get());
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (FAILED(context->Map(p.staging.Get(), 0, D3D11_MAP_READ, 0, &m)))
+        return;
+    const float* v = static_cast<const float*>(m.pData);
+    if (v[0] == 0.0f)
+        RuntimeLog("[probe] pixel not hit (no instrumented shader, the pixel is outside the draw, or it was culled)\n");
+    else
+    {
+        RuntimeLog("[probe] hit at %.1f %.1f z %.7g\n", v[1], v[2], v[3]);
+        // Every slot up to the last written one (a write of exact zeros looks unwritten; skipped slots print 0).
+        const uint32_t* bits = static_cast<const uint32_t*>(m.pData);
+        uint32_t last = 0;
+        for (uint32_t k = 1; k < kProbeSlots; k++)
+            if (bits[4 * k] | bits[4 * k + 1] | bits[4 * k + 2] | bits[4 * k + 3])
+                last = k;
+        for (uint32_t k = 1; k <= last; k++)
+            RuntimeLog("[probe] %u %.9g %.9g %.9g %.9g\n", k, v[4 * k], v[4 * k + 1], v[4 * k + 2], v[4 * k + 3]);
+    }
+    context->Unmap(p.staging.Get(), 0);
+}
+
 void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
 {
     BL_ZONE("draw");
@@ -3679,7 +4023,10 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         TraceOutputMerger(r);
         MemExportBegin(m_context, r, d);
         PsExportBegin(m_device, m_context, r);
+        const bool probing = ProbeBegin(m_device, m_context, m_presented, m_lastDrawn + m_lastSkipped, d, r.regs);
         m_context->DrawIndexed(count, 0, 0);
+        if (probing)
+            ProbeEnd(m_context);
         PsExportEnd(m_context, r);
         MemExportEnd(m_context, r, d);
     }
@@ -3688,7 +4035,10 @@ void D3D11Renderer::ExecuteDraw(const DrawCall& d, const Frame& frame)
         TraceOutputMerger(r);
         MemExportBegin(m_context, r, d);
         PsExportBegin(m_device, m_context, r);
+        const bool probing = ProbeBegin(m_device, m_context, m_presented, m_lastDrawn + m_lastSkipped, d, r.regs);
         m_context->Draw(d.indexCount, autoOffset);
+        if (probing)
+            ProbeEnd(m_context);
         PsExportEnd(m_context, r);
         MemExportEnd(m_context, r, d);
     }

@@ -1,4 +1,6 @@
 // Frame capture / replay: see frame_capture.h.
+#include <windows.h>
+#include <compressapi.h>
 #include <gpu/frame_capture.h>
 #include <algorithm>
 #include <cstdio>
@@ -220,7 +222,8 @@ struct Capture
 };
 } // namespace
 
-void FrameCaptureObserve(const Frame& frame, const RegisterFile& regs, uint64_t presented)
+void FrameCaptureObserve(const Frame& frame, const RegisterFile& regs, uint64_t presented,
+    const std::function<void(const std::string&)>& saveHostState)
 {
     const Config& c = CaptureConfig();
     static Capture cap;
@@ -239,10 +242,13 @@ void FrameCaptureObserve(const Frame& frame, const RegisterFile& regs, uint64_t 
         const std::string memPath = c.dir + "/physical.bin";
         if (FILE* m = fopen(memPath.c_str(), "wb"))
         {
-            const size_t n = fwrite(GuestPtr(GuestPhysical(0)), 1, kPhysicalBytes, m);
+            WritePacked(m, GuestPtr(GuestPhysical(0)), kPhysicalBytes);
+            const long long bytes = _ftelli64(m);
             fclose(m);
-            RuntimeLog("[capture] %s: %zu MB\n", memPath.c_str(), n >> 20);
+            RuntimeLog("[capture] %s: 512 MB packed to %lld MB\n", memPath.c_str(), bytes >> 20);
         }
+        if (saveHostState)
+            saveHostState(c.dir + "/host.bin");
         const std::string path = c.dir + "/capture.bin";
         cap.w.f = fopen(path.c_str(), "wb");
         if (!cap.w.f)
@@ -282,6 +288,51 @@ void FrameCaptureObserve(const Frame& frame, const RegisterFile& regs, uint64_t 
     }
 }
 
+bool WritePacked(FILE* f, const void* data, size_t bytes)
+{
+    COMPRESSOR_HANDLE c = nullptr;
+    std::vector<uint8_t> packed;
+    SIZE_T size = 0;
+    bool ok = CreateCompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &c);
+    if (ok)
+    {
+        Compress(c, data, bytes, nullptr, 0, &size); // fails, giving the needed size
+        packed.resize(size);
+        ok = size && Compress(c, data, bytes, packed.data(), packed.size(), &size);
+        CloseCompressor(c);
+    }
+    const uint64_t raw = bytes, stored = ok ? size : 0; // stored 0 = raw bytes follow
+    fwrite(&raw, 8, 1, f);
+    fwrite(&stored, 8, 1, f);
+    if (stored)
+        fwrite(packed.data(), 1, size_t(stored), f);
+    else
+        fwrite(data, 1, bytes, f);
+    return !ferror(f);
+}
+
+bool ReadPacked(FILE* f, std::vector<uint8_t>& out)
+{
+    uint64_t raw = 0, stored = 0;
+    if (fread(&raw, 8, 1, f) != 1 || fread(&stored, 8, 1, f) != 1 || raw > (1ull << 33) || stored > (1ull << 33))
+        return false;
+    out.resize(size_t(raw));
+    if (!stored)
+        return fread(out.data(), 1, out.size(), f) == out.size();
+    std::vector<uint8_t> packed(static_cast<size_t>(stored));
+    if (fread(packed.data(), 1, packed.size(), f) != packed.size())
+        return false;
+    DECOMPRESSOR_HANDLE d = nullptr;
+    SIZE_T size = 0;
+    bool ok = CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &d);
+    if (ok)
+    {
+        ok = Decompress(d, packed.data(), packed.size(), out.data(), out.size(), &size) && size == out.size();
+        CloseDecompressor(d);
+    }
+    return ok;
+}
+
 const std::string& FrameReplayDir()
 {
     static const std::string dir = getenv("SCDA_REPLAY") ? getenv("SCDA_REPLAY") : "";
@@ -293,9 +344,21 @@ bool FrameReplayLoad(const std::string& dir, FrameCaptureState& out)
     const std::string memPath = dir + "/physical.bin";
     if (FILE* m = fopen(memPath.c_str(), "rb"))
     {
-        const size_t n = fread(GuestPtr(GuestPhysical(0)), 1, kPhysicalBytes, m);
+        // Packed, or a raw 512 MB dump (captures made before packing).
+        _fseeki64(m, 0, SEEK_END);
+        const long long fileBytes = _ftelli64(m);
+        _fseeki64(m, 0, SEEK_SET);
+        std::vector<uint8_t> mem;
+        size_t n = 0;
+        if (fileBytes == kPhysicalBytes)
+            n = fread(GuestPtr(GuestPhysical(0)), 1, kPhysicalBytes, m);
+        else if (ReadPacked(m, mem) && mem.size() == kPhysicalBytes)
+        {
+            memcpy(GuestPtr(GuestPhysical(0)), mem.data(), mem.size());
+            n = mem.size();
+        }
         fclose(m);
-        RuntimeLog("[replay] %s: %zu MB\n", memPath.c_str(), n >> 20);
+        RuntimeLog("[replay] %s: %zu MB%s\n", memPath.c_str(), n >> 20, n == kPhysicalBytes ? "" : " (BAD FILE)");
     }
     else
         RuntimeLog("[replay] no %s: textures will be empty\n", memPath.c_str());

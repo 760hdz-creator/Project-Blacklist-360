@@ -210,6 +210,7 @@ static void RenderThread(DisplaySettings s)
             ExitProcess(3);
         }
         renderer.LoadReplayState(replay.regs, replay.presented);
+        renderer.LoadHostState(FrameReplayDir() + "/host.bin");
     }
     auto nextFrame = [&](Frame& out)
     {
@@ -389,7 +390,8 @@ static void RenderThread(DisplaySettings s)
         QueryPerformanceCounter(&t0);
         TimelineEvent('R', frame.partial, uint32_t(frame.draws.size()));
         if (!replaying)
-            FrameCaptureObserve(frame, renderer.Registers(), renderer.PresentedFrames());
+            FrameCaptureObserve(frame, renderer.Registers(), renderer.PresentedFrames(),
+                [&](const std::string& path) { renderer.SaveHostState(path); });
         renderer.Present(frame);
         TimelineEvent('r', frame.partial);
         QueryPerformanceCounter(&t1);

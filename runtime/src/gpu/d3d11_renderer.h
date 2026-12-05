@@ -48,6 +48,9 @@ public:
     const RegisterFile& Registers() const;
     // SCDA_REPLAY (frame_capture.h): start from a captured register file and presented-frame counter.
     void LoadReplayState(const RegisterFile& regs, uint64_t presented);
+    // Frame capture v2: EDRAM stand-in targets and resolve copies to / from a file (host.bin).
+    bool SaveHostState(const std::string& path);
+    bool LoadHostState(const std::string& path);
     // [Display] CleanGoggles: drop the goggle scanline overlay and the noise displacement.
     void SetCleanGoggles(bool on) { m_cleanGoggles = on; }
     // User display gamma (F1 Brightness, 1 = the title's ramp unchanged), applied through the gamma ramp.

@@ -10,11 +10,18 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   partials with vertex/index snapshots + shader microcode) and physical.bin (512 MB physical view, textures
   read live). SCDA_REPLAY=<dir> runs the renderer only on it and exits: ~5 s instead of a 22-min route. All
   SCDA_* debug vars work (dump frame/draws/depth, HLSL override, traces). tools/replay.sh CAP OUT [FRAME].
-- Accuracy: geometry identical; host-only resolve copies (eye adaptation) are not captured, so use ~30 frames
-  of warm-up (cap318 mission 1: 13% pixels >8/255 off, luma 21.0 live vs 25.8 replay; 3 frames: 91%).
-  v2: snapshot r.resolved host copies (and EDRAM targets) at capture start for exact replays.
-- Captures (scratch, git-ignored, ~1 GB each): cap317 (m1 3000, 3 frames), cap318 (m1 3000, 30),
-  cap319 (loadout 49500, 30: the face bug scene).
+- v2 EXACT (9:00 PM): host.bin = every EDRAM stand-in target + resolve copy at capture start
+  (D3D11Renderer::SaveHostState/LoadHostState), all big files XPRESS_HUFF packed (cabinet.dll, WritePacked).
+  3-frame capture cap320 (m1 3000): replay = live, 0.000% pixels differ (was 91% without host state).
+  ~750 MB per capture at Scale 4 (host 614 MB, physical 82, capture 50), replay ~7 s. Old captures (no
+  host.bin, raw physical.bin) still load, with the warm-up caveat.
+- Captures (scratch, git-ignored): cap317/318 (m1, v1), cap319 (loadout 30 frames, v1), cap320 (m1 3000, v2),
+  cap321 (loadout 49500 v2, user_settings30_s1.ini), cap322-324 (S_CHE / S_BLO / S_NOU 4500, v2).
+- tools/replay_check.py baseline|check: regression diff over tools/replay_scenes.txt.
+- tools/shader_probe.py --cap C --frame F --draw D --pixel X,Y: every register write of the draw's pixel
+  shader at that pixel (instrumented SCDA_HLSL_OVERRIDE + SCDA_PROBE UAV u6), ~35 s. Pick draws that COVER
+  the pixel: SCDA_PIXEL_WATCH also lists draws where RT0 merely switched targets (draw 612 at 600,360 was
+  not hit; 288,83 was). Example: cap320 draw 612 ps 97b9feb095590eb7 at 288,83 -> oC0 0.161 0.145 0.106.
 - Depth dumps (z_*.bmp) are now right: earlier ones were half-width/mis-decoded (R32G8X24_TYPELESS).
 - Save shortcut to the loadout: not possible with button-only routes (m1_start resume menu ignores D-pad;
   the hub needs stick movement). Replay of cap319 replaces it.
