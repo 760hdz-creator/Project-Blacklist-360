@@ -55,7 +55,7 @@ There is also a PS3 version of this project: [Project Blacklist](https://git.8gr
 
 ## Status
 
-**Testing.** The whole campaign loads and plays; it is being tested mission by mission. No release yet. (Updated 2026-12-03.)
+**Testing.** The whole campaign loads and plays; it is being tested mission by mission. No release yet. (Updated 2026-12-04.)
 
 What works:
 
@@ -74,6 +74,35 @@ Not done yet:
 - Missions are tested only near their start. Nothing has been played to the end.
 
 ## Screenshots
+
+### Normal maps fixed (2026-12-04)
+
+Faces in the live cutscenes looked flat, and one eye could light up in shadow, while the pre-rendered intro
+video looked fine. The video is a recording; the cutscenes are drawn live, and the game's normal maps (the
+textures that give faces, cloth and walls their detail) use a texture format that was not decoded. Every lit
+surface now gets its detail back. Left: before the fix. Right: now. Same captured frame on both sides.
+
+**Sam at the SMI, close up**
+
+![Sam at the SMI, close up, before and after the normal map fix](docs/screens/normalmaps_sam_face.jpg)
+
+**Sam at the SMI, Grim behind him**
+
+![Sam at the SMI, before and after the normal map fix](docs/screens/normalmaps_sam_smi.jpg)
+
+**Charlie on the Paladin**
+
+![Charlie, before and after the normal map fix](docs/screens/normalmaps_charlie.jpg)
+
+**Mission 1, Benghazi market**
+
+![Benghazi market, before and after the normal map fix](docs/screens/normalmaps_benghazi.jpg)
+
+**A night map in rain:** the wet ground and Sam's suit
+
+![Night map, before and after the normal map fix](docs/screens/normalmaps_night_map.jpg)
+
+### Earlier progress
 
 Frames the game saved during test runs (not screen captures). Each pair shows an older build on the left and
 the current one on the right. The older frames are from before the brightness fix.
@@ -181,6 +210,20 @@ All in the F1 menu. Everything is off or console-like by default.
 - **Sharp on scaled displays:** the game renders at the screen's real resolution (for example 4K at 150%).
 
 ## Progress log
+
+<details>
+<summary><b>2026-12-04</b> (click to expand)</summary>
+
+- **Normal maps fixed.** The game's two-channel normal maps (Xenos format DXN, 73 of them in one SMI scene)
+  were never decoded, so faces looked flat, one eye could light up in shadow, and walls, cloth and wet ground
+  lost their detail. They are now decoded (two compressed blocks, Y first, then X). See the screenshots above.
+- **Shadow acne on faces fixed.** Black spots on Sam's face in the loadout screen came from the shadow pass
+  shading the face itself. The depth bias for shadows is now strong enough.
+- **Frame capture and replay (for development).** A few frames of the game can be saved and replayed in about
+  7 seconds, pixel-exact, instead of replaying a 20-minute route. A regression check and a per-pixel shader
+  probe run on these captures; both found the normal map bug.
+
+</details>
 
 <details>
 <summary><b>2026-12-01 to 12-03</b> (click to expand)</summary>
