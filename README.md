@@ -30,6 +30,14 @@ leave a tip on Ko-fi. Donations are completely optional and don't unlock anythin
 
 </div>
 
+> [!NOTE]
+> **Antivirus and "Windows protected your PC" warnings.** `BlacklistRecomp-Setup.exe` is not code-signed (signing
+> certificates cost money), so Windows SmartScreen and some antivirus programs may warn about it or flag it on
+> heuristics. These are false positives: I can assure you nothing in it is malicious. If Windows says "Windows
+> protected your PC", click **More info**, then **Run anyway**. All of the source code is right here in this repo,
+> so if that would make you feel more comfortable, you're always welcome to build it yourself (see
+> [How it's built](#how-its-built)). Thanks for giving it a try!
+
 > [!IMPORTANT]
 > Only download from the official [Forge](https://git.8gramlabs.com/8gramlabs/Project-Blacklist-360/releases),
 > [GitLab](https://gitlab.com/octagram-labs-group/Project-Blacklist-360/-/releases) or
@@ -308,6 +316,8 @@ default. QUIT GAME in the pause menu closes the game.
   first mission now needs about 355 MB instead of about 1.2 GB.
 
 </details>
+
+<a id="how-its-built"></a>
 
 ## How it's built
 
