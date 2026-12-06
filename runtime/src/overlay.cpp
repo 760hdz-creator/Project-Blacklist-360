@@ -586,6 +586,11 @@ void UpdateTab()
 {
     const updater::Status st = updater::Get();
     ImGui::Text("Installed version: %s", updater::CurrentVersion());
+    if (updater::ManagedByRecompLauncher())
+    {
+        ImGui::TextWrapped("Installed through RecompLauncher: it keeps the game up to date.");
+        return;
+    }
     using S = updater::State;
     switch (st.state)
     {

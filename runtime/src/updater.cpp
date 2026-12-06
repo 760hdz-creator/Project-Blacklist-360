@@ -11,6 +11,7 @@
 #include <runtime.h>
 #include <settings.h>
 #include "updater.h"
+#include <cstring>
 
 #ifndef SCDA_VERSION
 #define SCDA_VERSION "0.0.0"
@@ -300,6 +301,8 @@ void Check()
 
 void Install()
 {
+    if (ManagedByRecompLauncher())
+        return; // RecompLauncher updates its installs
     Status s;
     {
         std::lock_guard lock(g_mutex);
@@ -318,11 +321,17 @@ void OpenReleasePage()
     ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+bool ManagedByRecompLauncher()
+{
+    const char* v = getenv("RECOMPLAUNCHER");
+    return v && *v && strcmp(v, "0") != 0;
+}
+
 bool CheckAtStartup()
 {
     if (getenv("SCDA_UPDATE_CHECK"))
         return true; // forced (tests)
-    if (!SCDA_RELEASE_BUILD || getenv("SCDA_AUTOPRESS") || getenv("SCDA_NO_UPDATE_CHECK") || getenv("BL_HIDDEN"))
+    if (!SCDA_RELEASE_BUILD || ManagedByRecompLauncher() || getenv("SCDA_AUTOPRESS") || getenv("SCDA_NO_UPDATE_CHECK") || getenv("BL_HIDDEN"))
         return false; // dev builds and scripted runs never ask the forge on their own
     return LoadUpdateSettings(SettingsPath()).checkOnStart;
 }

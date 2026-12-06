@@ -17,13 +17,14 @@ set OUT=..\..\dist\BlacklistRecomp-Setup-%BL_VER%.exe
 clang-cl /nologo /O2 /std:c++20 /EHsc /MT /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS /DBL_VERSION=\"%BL_VER%\" /DBL_EXPECTED_IMAGE=\"%BL_IMG%\" main.cpp core.cpp /I%IMGUI% %UI% ..\stfs\stfs.cpp launcher.res /Fe:%OUT% /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib shell32.lib ole32.lib uuid.lib bcrypt.lib winhttp.lib advapi32.lib comdlg32.lib dwmapi.lib d3d11.lib dxgi.lib winmm.lib || exit /b 1
 del /q launcher.res *.obj 2>nul
 echo Built %OUT%
-rem RecompLauncher: the same program with recomplauncher.json next to it.
+rem RecompLauncher: the same program with recomplauncher.json next to it. Windows tar (bsdtar) on purpose:
+rem Git's GNU tar earlier on PATH writes a tar archive under the .zip name.
 if "%1"=="--no-ui" exit /b 0
 copy /y ..\..\recomplauncher.json ..\..\dist\recomplauncher.json >nul || exit /b 1
 copy /y %OUT% ..\..\dist\BlacklistRecomp-Setup.exe >nul
 pushd ..\..\dist
 del /q BlacklistRecomp-%BL_VER%-Windows-x64.zip 2>nul
-tar -a -c -f BlacklistRecomp-%BL_VER%-Windows-x64.zip BlacklistRecomp-Setup.exe recomplauncher.json || exit /b 1
+"%SystemRoot%\System32\tar.exe" -a -c -f BlacklistRecomp-%BL_VER%-Windows-x64.zip BlacklistRecomp-Setup.exe recomplauncher.json || exit /b 1
 del /q BlacklistRecomp-Setup.exe recomplauncher.json
 popd
 echo Built dist\BlacklistRecomp-%BL_VER%-Windows-x64.zip

@@ -15,6 +15,13 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 2b. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
 3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
 
+## 2026-12-05 ~9:30 PM: RELEASE v0.1.0 (first public)
+- tools/launcher/build.bat zipped with Git's GNU tar (on PATH from Git Bash) -> a tar under the .zip name: now
+  %SystemRoot%\System32\tar.exe. RecompLauncher rules (recomplauncher.com/sdk-files/guide.md): manifest at the zip
+  root, "repo" set, no self-update when RECOMPLAUNCHER=1 (updater::ManagedByRecompLauncher: no startup check, no
+  Install, F1 Update tab says so), new settings in recomplauncher.json (shadows, bloom slider, DOF, haze, sensitivity
+  slider, DPI, linear aim). Slider "format" is what gets written to the ini (no "%%").
+
 ## 2026-12-05 ~9 PM: LINEAR MOUSE AIM ([Input] MouseLinear, default on)
 - The aim feel comes from named camera tuning curves in a heap table (runtime/src/mouse_aim.cpp header has the
   layout): Camera_{Yaw,Pitch}Speed_{Default,FPS} (deflection -> speed, convex: 0.5 -> 5 %) and *Accel_* (ramp).

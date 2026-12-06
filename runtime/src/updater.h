@@ -33,8 +33,10 @@ Status Get();
 void Check();   // in the background; ignored while a check or an install runs
 void Install(); // Available with an asset: download and start the setup in the background, then exit
 void OpenReleasePage();
-// Startup check: release builds only, never for scripted runs.
+// Startup check: release builds only, never for scripted runs or RecompLauncher installs.
 bool CheckAtStartup();
+// Started by RecompLauncher (RECOMPLAUNCHER=1): it installs the updates, the game must not update itself.
+bool ManagedByRecompLauncher();
 
 // Pure helpers (tests).
 // <0, 0, >0 like strcmp; numeric fields ("0.10.0" > "0.9.1"), a leading v ignored, missing fields 0.
