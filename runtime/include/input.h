@@ -24,9 +24,9 @@ XINPUT_GAMEPAD KeyboardGamepad(bool (*down)(int vk), const KeyBindings& keys, bo
 void MouseAccumulate(int dx, int dy, int wheel);
 void MouseTake(int& dx, int& dy, int& wheel);
 void MouseToStick(int dx, int dy, float sensitivity, bool invertY, int16_t& rx, int16_t& ry);
-// Raw mouse aim: the same mapping without the stick's +-1 clamp (value 1 = full stick), handed to the game's
-// right-stick axis input (menu_mouse.cpp hooks sub_8288B650, keys 226 / 233), so fast flicks are not capped at
-// the stick's top turn speed. MouseAimAxis: the last poll's values; false when the mouse is idle.
+// Raw mouse aim: the same mapping without the stick's +-1 clamp (value 1 = full stick). Not used by the game path:
+// values above 1 change nothing (the camera caps its turn speed, mouse_aim.cpp). MouseAimAxis: the last poll's
+// values; false when the mouse is idle.
 void MouseToAxis(int dx, int dy, float sensitivity, bool invertY, float& x, float& y);
 bool MouseAimAxis(float& x, float& y);
 // The title polls 2-4 times per frame, so a per-poll delta flickers between full and zero. MouseWindow keeps

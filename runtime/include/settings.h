@@ -75,6 +75,9 @@ struct InputSettings
     uint32_t mouseDpi = 800;
     float EffectiveSensitivity() const { return mouseSensitivity * 800.0f / float(mouseDpi ? mouseDpi : 800); }
     bool mouseInvertY = false;
+    // Linear mouse aim: while the keyboard/mouse is in use the camera's turn-speed curves are made linear (the
+    // console curves give a half-deflected stick ~5% of the turn speed, so slow mouse moves barely turned).
+    bool mouseLinear = true;
     bool sdlGamepads = true;       // [Input] PlayStationNative: SDL3 gamepads (PlayStation, Switch) when no XInput pad
     std::string buttonPrompts = "Auto"; // [Input] ButtonPrompts: Auto|Xbox|PlayStation|Keyboard (prompts.h)
 };
@@ -86,7 +89,7 @@ struct UpdateSettings
 };
 
 DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini); // defaults if missing/invalid
-InputSettings LoadInputSettings(const std::filesystem::path& ini);     // [Input] MouseLook, MouseSensitivity, MouseDPI, MouseInvertY, PlayStationNative, ButtonPrompts
+InputSettings LoadInputSettings(const std::filesystem::path& ini);     // [Input] MouseLook, MouseSensitivity, MouseDPI, MouseInvertY, MouseLinear, PlayStationNative, ButtonPrompts
 UpdateSettings LoadUpdateSettings(const std::filesystem::path& ini);
 // [Audio] Volume=0..100 (percent, default 100): host master volume over the game's own mix (F1 Audio tab).
 uint32_t AudioVolumeSetting();

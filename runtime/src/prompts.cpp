@@ -91,6 +91,12 @@ void PromptNoteInput(PadKind pad, bool padActive, bool keyboardActive)
         RuntimeLog("[prompts] style %s\n", style == 0 ? "xbox" : style == 1 ? "ps4" : style == 2 ? "ps5" : "keyboard");
 }
 
+bool LastInputKeyboard()
+{
+    std::lock_guard lock(g_trackerMutex);
+    return g_tracker.last == int(PromptStyle::Keyboard);
+}
+
 PromptStyle CurrentPromptStyle()
 {
     const int style = g_style.load();

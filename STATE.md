@@ -9,11 +9,26 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 1. README REFRESH DONE (c19ea47, pushed): tools/readme_shots.py + spec out/rs/final_cmp.json / gallery.json
    (sources: out/shots515 = route_ab Scale 4 run on the fixed build, readme_settings.ini; out/readme32x replays).
    Homepage card (forge-infra 324153b, Playable + new image) deployed by the user (wrangler) and pushed.
-2. RAW MOUSE AIM (no PC-port deceleration): PARKED, see ~5 PM block (cap is past aTurn).
+2. MOUSE AIM: linear camera curves DONE (~9 PM block). Open: uncapped top speed / build-up (YawSmoother).
 2a. DONE (~6 PM block): mouse DPI + Effects (shadows, bloom, DOF, haze). Not possible yet: LOD, motion blur (none
    found), AO, dust (shares the HUD sprite shader).
 2b. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
 3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
+
+## 2026-12-05 ~9 PM: LINEAR MOUSE AIM ([Input] MouseLinear, default on)
+- The aim feel comes from named camera tuning curves in a heap table (runtime/src/mouse_aim.cpp header has the
+  layout): Camera_{Yaw,Pitch}Speed_{Default,FPS} (deflection -> speed, convex: 0.5 -> 5 %) and *Accel_* (ramp).
+  Found via guest-RAM string search (out/shots557 dumps). mouse_aim.cpp finds the table on a background thread,
+  writes linear speed / flat accel samples while the keyboard/mouse is the last input, restores the originals for
+  pads. Verified: slow fake mouse (100 counts/s, 2 s) turns ~15 deg linear vs ~1 deg console (out/shots582/583).
+- Still in the engine: top speed ~1.6 deg/frame and a ~0.07 deg/frame^2 build-up (not in the curves: axis > 1,
+  sample scale, entry floats +0x44/+0x48 and accel samples change nothing). Suspect native FFloatSmoother
+  "YawSmoother"/"PitchSmoother" (class registered by sub_82EC1548 -> sub_82747FE0). Next step for uncapped flicks.
+- Test aids: SCDA_AXIS_TEST=x,first,last (fixed right-X), SCDA_TRACE_YAW=1 (yaw from client-0x124 matrix; only in
+  some runs), SCDA_TRACE_AIM=1 (+ curve search log). Free-gameplay test spot: save map_S_FUE, idle from frame 6000
+  (route_m1.txt). The m1 market (frames 3000-3200) is a forced walk: camera tests there are misleading.
+  SCDA_SETTINGS runs need [Display] Scale=3 and a longer timeout (330 s) to reach frame 6000.
+- Reviews: ChatGPT (chatgpt.com in Chrome) + Gemini (MCP, then gemini.google.com in Chrome) 2026-12-05.
 
 ## 2026-12-05 ~6 PM: MOUSE DPI + GRAPHICS EFFECTS (F1 Graphics > Effects)
 - [Input] MouseDPI (default 800; sensitivity x 800 / DPI, InputSettings::EffectiveSensitivity), Controls tab combo.

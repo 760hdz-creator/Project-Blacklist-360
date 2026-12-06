@@ -505,6 +505,8 @@ SCDA_IMPORT(XamInputGetState)
             memcpy(&lo, &ax, 4);
             memcpy(&hi, &ay, 4);
             aim = (wx || wy) ? (uint64_t(hi) << 32 | lo) : 0;
+            if (dx || dy)
+                PromptNoteInput(kind, false, true); // counts as mouse use (prompts, linear mouse aim)
         }
     }
     g_mouseAim.store(InputBlocked() ? 0 : aim);

@@ -29,6 +29,8 @@ struct PromptTracker
 // The runtime's tracker (XamInputGetState feeds it; the renderer reads it). Thread-safe.
 void PromptNoteInput(PadKind pad, bool padActive, bool keyboardActive);
 PromptStyle CurrentPromptStyle();
+// The last input came from the keyboard or mouse (whatever ButtonPrompts says).
+bool LastInputKeyboard();
 
 // Icon index for a texture's BlockLinearHash and size, -1 when it is not a prompt icon.
 int PromptIconIndex(uint64_t blockHash, uint32_t width, uint32_t height);

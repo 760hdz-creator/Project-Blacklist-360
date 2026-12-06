@@ -206,7 +206,8 @@ default. QUIT GAME in the pause menu closes the game.
   jump / climb, Q cover, Caps Lock walk / run, right mouse aim, left mouse shoot, R reload, E interact / melee,
   middle mouse gadget, Alt mark, Ctrl execute, F goggles, Z decoy, U fire mode, 1 / 2 / 3 weapons, wheel rolls
   weapons. Mouse sensitivity, invert and your mouse's DPI (so the same hand movement turns the same on any
-  mouse). Every action can be rebound to a key or mouse button, and controller buttons can be swapped or
+  mouse). Linear mouse aim (on by default): the camera turns in proportion to your mouse movement instead of
+  through the console stick curve, which made slow aiming sluggish; controllers keep the console feel. Every action can be rebound to a key or mouse button, and controller buttons can be swapped or
   turned off.
 - **Button prompts for your controller:** Xbox, PlayStation (the game's own PlayStation icons, read from your
   disc files), or keyboard and mouse (showing the keys you bound). Auto (the default) switches to the device you

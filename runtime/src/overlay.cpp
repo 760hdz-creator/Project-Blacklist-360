@@ -448,6 +448,11 @@ void ControlsTab()
     bool invert = in.mouseInvertY;
     if (ImGui::Checkbox("Invert mouse Y", &invert))
         SaveSetting(ini, "Input", "MouseInvertY", invert ? "1" : "0"), InputSettingsChanged();
+    bool linear = in.mouseLinear;
+    if (ImGui::Checkbox("Linear mouse aim", &linear))
+        SaveSetting(ini, "Input", "MouseLinear", linear ? "1" : "0"), InputSettingsChanged();
+    Hint("On: the camera turns in proportion to how far you move the mouse (no console response curve, so slow "
+         "aiming is no longer sluggish). Controllers keep the console curve. The game still limits the top turn speed.");
 
     ImGui::SeparatorText("Keyboard and mouse");
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));

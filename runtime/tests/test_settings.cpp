@@ -53,6 +53,7 @@ TEST(input_settings_parsed_and_defaulted)
     InputSettings dpi = LoadInputSettings(Ini("[Input]\nMouseDPI=1600\nMouseSensitivity=2\n"));
     CHECK(dpi.mouseDpi == 1600 && dpi.EffectiveSensitivity() == 1.0f);
     CHECK(LoadInputSettings(Ini("[Input]\nMouseDPI=5\n")).mouseDpi == 800);
+    CHECK(d.mouseLinear && !LoadInputSettings(Ini("[Input]\nMouseLinear=0\n")).mouseLinear);
 }
 
 TEST(settings_post_processing_parsed)
