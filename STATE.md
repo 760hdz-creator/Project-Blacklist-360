@@ -15,7 +15,7 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 2b. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
 3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
 
-## 2026-12-06 ~11 AM: ADD TO STEAM + LAUNCHER CONTROLLER NAV (pushed 2026-12-06; no release yet)
+## 2026-12-06 ~11 AM: ADD TO STEAM + LAUNCHER CONTROLLER NAV (RELEASED v0.1.1 2026-12-06 ~12 PM on forge, GitLab, GitHub: tag at 474f292)
 - runtime/include/steam_shortcut.h: copied from Project Nexus (G:/Project M/runtime/launcher/steam_shortcut.h) +
   steamsc::AddBlacklist(dir): shortcut "Splinter Cell: Blacklist Recomp" to dir/launcher.exe, else blacklist.exe
   (RecompLauncher / portable). Closes Steam (steam -shutdown, up to 30 s), writes userdata/*/config/shortcuts.vdf,
