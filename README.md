@@ -49,8 +49,6 @@ leave a tip on Ko-fi. Donations are completely optional and don't unlock anythin
 > No game code or data ships with this project. You need your own Xbox 360 copy of Splinter Cell: Blacklist:
 > both discs and Title Update 3 (see [What you need](#what-you-need)).
 
-There is also a PS3 version of this project: [Project Blacklist](https://git.8gramlabs.com/8gramlabs/Project-Blacklist).
-
 ## Contents
 
 - [Status](#status)
