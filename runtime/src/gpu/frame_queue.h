@@ -2,6 +2,7 @@
 // Bounded: when the renderer falls behind the oldest frame is dropped; the CP never blocks.
 #pragma once
 #include <atomic>
+#include <windows.h>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -89,6 +90,9 @@ struct Frame
     std::vector<RegisterWrite> regWrites;
     uint32_t frontbuffer = 0;      // guest physical address of the surface this frame's swap shows
     uint32_t frontbufferSize = 0;  // its fetch constant size_2d (0 = unknown: show the whole resolve)
+    int64_t inputQpc = 0;          // QPC of the first input poll of this guest frame (0 = none; SCDA_TRACE_LATENCY)
+    int64_t swapWaitQpc = 0, swapQpc = 0; // VdSwap: pacing wait start / end (QPC; SCDA_TRACE_LATENCY)
+    int64_t endQpc = 0;            // when the command processor closed this frame (QPC; SCDA_TRACE_LATENCY)
     // Guest vertex and DMA index ranges the draws read, copied when the draw was submitted: the
     // CPU reuses its buffers long before the renderer gets here. A range gets a new snapshot only
     // when its bytes changed since the last one; DrawCall::memory / indexSnapshot index this.
@@ -311,12 +315,21 @@ public:
     }
     // Closes the current frame (called at the swap marker, in stream order); frontbuffer is the
     // guest physical address VdSwap presents (0 = unknown).
-    void EndFrame(uint32_t frontbuffer = 0, uint32_t frontbufferSize = 0)
+    void EndFrame(uint32_t frontbuffer = 0, uint32_t frontbufferSize = 0, int64_t inputQpc = 0, int64_t swapWaitQpc = 0, int64_t swapQpc = 0)
     {
         std::lock_guard lock(m_mutex);
         TimelineEvent('E', uint32_t(m_open.draws.size()));
         m_open.frontbuffer = frontbuffer;
         m_open.frontbufferSize = frontbufferSize;
+        m_open.inputQpc = inputQpc;
+        m_open.swapWaitQpc = swapWaitQpc;
+        m_open.swapQpc = swapQpc;
+        if (inputQpc)
+        {
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            m_open.endQpc = now.QuadPart;
+        }
         m_open.stats.draws = uint32_t(m_open.draws.size()) + m_partialDraws;
         m_open.stats.resolves = uint32_t(m_open.resolves.size()) + m_partialResolves;
         m_partialDraws = m_partialResolves = 0;

@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <cstring>
 #include <gpu_state.h>
+#include <input.h>
 #include <runtime.h>
 
 GpuState& Gpu()
@@ -138,8 +139,11 @@ SCDA_IMPORT(VdSwap)
     uint32_t frontbuffer = ctx.r4.u32 ? GuestLoad32(ctx.r4.u32 + 4) & 0xFFFFF000 : 0;
     // Frame pacing: at most 2 swaps in flight ahead of vsync, as the hardware queue allows.
     // Bounded wait so a stopped interrupt thread can never deadlock the caller.
+    LARGE_INTEGER waitStart, swapTime;
+    QueryPerformanceCounter(&waitStart);
     for (int i = 0; i < 100 && Gpu().swapsSubmitted.load() > Gpu().swapsSeen.load() + 2; i++)
         Sleep(1);
+    QueryPerformanceCounter(&swapTime);
     Gpu().swapsSubmitted++;
     GuestStore32(buffer, 0xC0000000u | (62u << 16) | (0x10u << 8)); // type 3 NOP, 63 payload dwords
     GuestStore32(buffer + 4, kSwapMarker);
@@ -147,7 +151,17 @@ SCDA_IMPORT(VdSwap)
     // Fetch constant dword 2 = size_2d (width - 1 bits 0-12, height - 1 bits 13-25): the shown rect.
     // Conviction's frontbuffer is a 1040x576 image in a 1056-wide resolve (pitch padding).
     GuestStore32(buffer + 12, ctx.r4.u32 ? GuestLoad32(ctx.r4.u32 + 8) : 0);
-    for (uint32_t i = 4; i < 64; i++)
+    // Payload dwords 3-4: QPC of this frame's first input poll (SCDA_TRACE_LATENCY, input.h).
+    const uint64_t poll = uint64_t(InputTakeFirstPollQpc());
+    GuestStore32(buffer + 16, uint32_t(poll));
+    GuestStore32(buffer + 20, uint32_t(poll >> 32));
+    // Payload dwords 5-6: QPC when the pacing wait above began (the game's frame was done).
+    GuestStore32(buffer + 24, uint32_t(uint64_t(waitStart.QuadPart)));
+    GuestStore32(buffer + 28, uint32_t(uint64_t(waitStart.QuadPart) >> 32));
+    // Payload dwords 7-8: QPC after the wait (the swap went into the ring).
+    GuestStore32(buffer + 32, uint32_t(uint64_t(swapTime.QuadPart)));
+    GuestStore32(buffer + 36, uint32_t(uint64_t(swapTime.QuadPart) >> 32));
+    for (uint32_t i = 10; i < 64; i++)
         GuestStore32(buffer + i * 4, 0);
     ctx.r3.u64 = 0;
 }

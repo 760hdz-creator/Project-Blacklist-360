@@ -710,6 +710,18 @@ void D3D11Renderer::ReleaseAll()
 
 D3D11Renderer::~D3D11Renderer() { ReleaseAll(); }
 
+// Tearing presents (DXGI 1.5, Windows 10 1607+): with VSync off, Present(0) on a flip swap chain still waits for the
+// compositor's next vblank (~9 ms at the user's settings, SCDA_TRACE_LATENCY) unless the chain allows tearing.
+static bool TearingSupported()
+{
+    ComPtr<IDXGIFactory5> factory;
+    BOOL allow = FALSE;
+    if (getenv("SCDA_NO_TEARING")) // A/B test aid: the old present path
+        return false;
+    return SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) &&
+        SUCCEEDED(factory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allow, sizeof(allow))) && allow;
+}
+
 bool D3D11Renderer::Init(HWND hwnd, uint32_t width, uint32_t height, bool vsync, float scale, uint32_t anisotropy)
 {
     m_scale = NearestScale(scale);
@@ -729,6 +741,10 @@ bool D3D11Renderer::Init(HWND hwnd, uint32_t width, uint32_t height, bool vsync,
     sd.SampleDesc.Count = 1;
     sd.Windowed = TRUE;
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    static const bool tearing = TearingSupported();
+    m_swapFlags = tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+    sd.Flags = m_swapFlags;
+    RuntimeLog("[d3d11] tearing presents %s\n", tearing ? "available (VSync off)" : "unavailable");
     // 11_1 first: vertex shaders with memory export need UAVs outside the pixel stage.
     D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
     // SCDA_D3D_DEBUG=1: debug layer; its messages go to the runtime log after each frame.
@@ -839,7 +855,7 @@ void D3D11Renderer::ApplyHdrMode()
     m_context->Flush();
     const DXGI_FORMAT format = want ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
     const DXGI_COLOR_SPACE_TYPE space = want ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
-    bool ok = SUCCEEDED(m_swapChain->ResizeBuffers(0, m_width, m_height, format, 0));
+    bool ok = SUCCEEDED(m_swapChain->ResizeBuffers(0, m_width, m_height, format, m_swapFlags));
     ComPtr<IDXGISwapChain3> sc3;
     UINT support = 0;
     if (ok && SUCCEEDED(m_swapChain->QueryInterface(IID_PPV_ARGS(&sc3))) &&
@@ -849,7 +865,7 @@ void D3D11Renderer::ApplyHdrMode()
         ok = false;
     if (!ok && want) // back to SDR
     {
-        m_swapChain->ResizeBuffers(0, m_width, m_height, DXGI_FORMAT_R8G8B8A8_UNORM, 0);
+        m_swapChain->ResizeBuffers(0, m_width, m_height, DXGI_FORMAT_R8G8B8A8_UNORM, m_swapFlags);
         if (sc3)
             sc3->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
     }
@@ -1079,7 +1095,7 @@ void D3D11Renderer::Resize(uint32_t width, uint32_t height)
     m_context->ClearState();
     ReleaseBackBufferViews();
     m_context->Flush();
-    if (FAILED(m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0)))
+    if (FAILED(m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, m_swapFlags)))
         printf("[d3d11] ResizeBuffers failed\n");
     CreateBackBufferView();
 }
@@ -5310,6 +5326,60 @@ struct PresentCost
 };
 }
 
+// SCDA_TRACE_LATENCY=1: input latency per complete guest frame. poll = first XamInputGetState of the frame
+// (VdSwap packet, Frame::inputQpc); "present" = when Present returned; "shown" = the vblank DXGI reports for
+// that present (GetFrameStatistics, needs flip model + DWM). Logs average / max every 120 frames.
+static void TraceLatency(IDXGISwapChain* swapChain, const Frame& frame)
+{
+    static const bool on = getenv("SCDA_TRACE_LATENCY") != nullptr;
+    if (!on || frame.partial || !frame.inputQpc)
+        return;
+    static LARGE_INTEGER freq{};
+    if (!freq.QuadPart)
+        QueryPerformanceFrequency(&freq);
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    const auto ms = [&](int64_t a, int64_t b) { return double(b - a) * 1000.0 / double(freq.QuadPart); };
+    static int64_t pollByPresent[256]{}; // by DXGI present count
+    static double presentSum, presentMax, shownSum, shownMax, queuedSum, gameSum, toSwapSum, waitSum, toEndSum, toRenderSum;
+    static unsigned n, shownN;
+    static int64_t lastPoll;
+    UINT count = 0;
+    swapChain->GetLastPresentCount(&count);
+    pollByPresent[count & 255] = frame.inputQpc;
+    const double present = ms(frame.inputQpc, now.QuadPart);
+    if (frame.swapQpc && frame.endQpc)
+    {
+        toSwapSum += ms(frame.inputQpc, frame.swapWaitQpc); // the game's own frame work after the poll
+        waitSum += ms(frame.swapWaitQpc, frame.swapQpc);    // VdSwap pacing wait
+        toEndSum += ms(frame.swapQpc, frame.endQpc);        // command processor reaches the swap
+        toRenderSum += ms(frame.endQpc, now.QuadPart);      // renderer queue + render + Present
+    }
+    presentSum += present, presentMax = std::max(presentMax, present);
+    if (lastPoll)
+        gameSum += ms(lastPoll, frame.inputQpc);
+    lastPoll = frame.inputQpc;
+    DXGI_FRAME_STATISTICS st{};
+    if (SUCCEEDED(swapChain->GetFrameStatistics(&st)) && st.PresentCount && count - st.PresentCount < 200 &&
+        pollByPresent[st.PresentCount & 255])
+    {
+        const double shown = ms(pollByPresent[st.PresentCount & 255], st.SyncQPCTime.QuadPart);
+        if (shown > 0 && shown < 1000)
+            shownSum += shown, shownMax = std::max(shownMax, shown), shownN++;
+        queuedSum += double(count - st.PresentCount);
+    }
+    if (++n == 120)
+    {
+        RuntimeLog("[latency] frame %llu: poll->present avg %.1f max %.1f ms | poll->shown avg %.1f max %.1f ms (%u) | "
+                   "DXGI queued avg %.2f | frame %.1f ms | split: game %.1f pacing %.1f cp %.1f render %.1f ms\n",
+            (unsigned long long)frame.stats.frame, presentSum / n, presentMax, shownN ? shownSum / shownN : 0.0, shownMax, shownN,
+            queuedSum / n, gameSum / (n - 1), toSwapSum / n, waitSum / n, toEndSum / n, toRenderSum / n);
+        presentSum = presentMax = shownSum = shownMax = queuedSum = gameSum = toSwapSum = waitSum = toEndSum = toRenderSum = 0;
+        n = shownN = 0;
+        lastPoll = 0;
+    }
+}
+
 void D3D11Renderer::Present(const Frame& frame)
 {
     BL_ZONE("render frame");
@@ -5644,10 +5714,12 @@ void D3D11Renderer::Present(const Frame& frame)
     HRESULT hr;
     {
         BL_ZONE_C("present", BL_COLOR_PRESENT);
-        hr = m_swapChain->Present(m_vsync ? 1 : 0, 0);
+        hr = m_swapChain->Present(m_vsync ? 1 : 0, !m_vsync && m_swapFlags ? DXGI_PRESENT_ALLOW_TEARING : 0);
     }
     BL_FRAME();
     costMark(3);
+    if (SUCCEEDED(hr))
+        TraceLatency(m_swapChain, frame);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
     {
         printf("[d3d11] device lost (0x%08lX, reason 0x%08lX): recreating\n", (unsigned long)hr, (unsigned long)m_device->GetDeviceRemovedReason());

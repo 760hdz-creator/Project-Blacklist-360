@@ -29,6 +29,9 @@ void MouseToStick(int dx, int dy, float sensitivity, bool invertY, int16_t& rx, 
 // values; false when the mouse is idle.
 void MouseToAxis(int dx, int dy, float sensitivity, bool invertY, float& x, float& y);
 bool MouseAimAxis(float& x, float& y);
+// SCDA_TRACE_LATENCY: QueryPerformanceCounter time of the first input poll since the last VdSwap (0 = none),
+// cleared by the call. VdSwap stores it in the swap packet; the renderer logs poll -> Present per frame.
+int64_t InputTakeFirstPollQpc();
 // The title polls 2-4 times per frame, so a per-poll delta flickers between full and zero. MouseWindow keeps
 // the motion of the last kWindow seconds (one 30 fps frame); its sum is what MouseToStick maps, so every poll in
 // a frame sees the same deflection and it fades out a frame after the mouse stops.

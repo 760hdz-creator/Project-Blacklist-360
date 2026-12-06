@@ -175,6 +175,7 @@ private:
     unsigned long long m_hdrDisplayCheckedMs = 0;
     std::unique_ptr<DrawResources> m_draw;
     bool m_vsync = true;
+    UINT m_swapFlags = 0; // DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING when supported (VSync off presents tear, no DWM wait)
     float m_scale = 1;
     uint32_t m_anisotropy = 1;
     bool m_cleanGoggles = false;

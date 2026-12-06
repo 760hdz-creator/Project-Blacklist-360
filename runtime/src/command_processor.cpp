@@ -537,7 +537,10 @@ static bool ExecutePacket(uint32_t h, const Pm4Payload& p, int depth, CpStats& s
         {
             Gpu().swapCounter++;
             Gpu().pendingSwaps++;
-            Frames().EndFrame(count >= 2 ? p(1) & 0x1FFFFFFF : 0, count >= 3 ? p(2) : 0); // VdSwap: frontbuffer address, size_2d
+            Frames().EndFrame(count >= 2 ? p(1) & 0x1FFFFFFF : 0, count >= 3 ? p(2) : 0, // VdSwap: frontbuffer address, size_2d,
+                count >= 5 ? int64_t(uint64_t(p(4)) << 32 | p(3)) : 0,                 // first input poll QPC,
+                count >= 9 ? int64_t(uint64_t(p(6)) << 32 | p(5)) : 0,                 // swap pacing wait start,
+                count >= 9 ? int64_t(uint64_t(p(8)) << 32 | p(7)) : 0);                // swap in the ring
             BumpEpoch();
         }
         return true;

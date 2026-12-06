@@ -389,9 +389,22 @@ static void MouseWindowed(int dx, int dy, int& wx, int& wy)
     window.Sum(t, wx, wy);
 }
 
+static std::atomic<int64_t> g_firstPollQpc{ 0 };
+
+int64_t InputTakeFirstPollQpc()
+{
+    return g_firstPollQpc.exchange(0);
+}
+
 // XamInputGetState(UserIndex, Flags, X_INPUT_STATE*)
 SCDA_IMPORT(XamInputGetState)
 {
+    {
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        int64_t none = 0;
+        g_firstPollQpc.compare_exchange_strong(none, now.QuadPart);
+    }
     uint32_t user = ctx.r3.u32, out = ctx.r5.u32;
     if ((user != 0 && user != 0xFF) || !out)
     {
