@@ -441,7 +441,7 @@ int main(int argc, char** argv)
     // stretched a 2560x1440 picture on a 3840x2160 monitor: blurry; Conviction ce8893b).
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     // Started on its own (double-click, shortcut): Windows made a console just for us; hide it (logs go to
-    // scda.log). A console shared with a shell (cmd, scripts) stays. SCDA_CONSOLE=1 keeps it.
+    // blacklist.log). A console shared with a shell (cmd, scripts) stays. SCDA_CONSOLE=1 keeps it.
     {
         DWORD ids[2];
         if (!getenv("SCDA_CONSOLE") && GetConsoleProcessList(ids, 2) == 1)
@@ -460,7 +460,7 @@ int main(int argc, char** argv)
     const char* localAppData = getenv("LOCALAPPDATA");
     g_contentDir = (localAppData ? std::string(localAppData) + "\\BlacklistRecomp" : std::string(exeDir)) + "\\content";
     g_profileDir = (localAppData ? std::string(localAppData) + "\\BlacklistRecomp" : std::string(exeDir)) + "\\profile";
-    g_log = fopen((std::string(exeDir) + "\\scda.log").c_str(), "w");
+    g_log = fopen((std::string(exeDir) + "\\blacklist.log").c_str(), "w");
     AutoPressInit(); // route waits must see the boot's log lines
     AddVectoredExceptionHandler(1, CrashHandler);
 
@@ -478,7 +478,7 @@ int main(int argc, char** argv)
         snprintf(msg, sizeof(msg), "default.img: %s, expected sha256 %s, got %s",
             ImageLoadResultName(loaded), SCDA_EXPECTED_IMAGE_SHA256, sha.empty() ? "-" : sha.c_str());
         RuntimeLog("[fatal] %s (%s)\n", msg, imagePath);
-        MessageBoxA(nullptr, msg, "Splinter Cell: Double Agent Recomp", MB_ICONERROR);
+        MessageBoxA(nullptr, msg, "Splinter Cell: Blacklist Recomp", MB_ICONERROR);
         return 2;
     }
     RuntimeLog("[loader] %s: sha256 %s\n", imagePath, sha.c_str());

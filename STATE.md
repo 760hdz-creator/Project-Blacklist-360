@@ -9,11 +9,51 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
 1. README REFRESH DONE (c19ea47, pushed): tools/readme_shots.py + spec out/rs/final_cmp.json / gallery.json
    (sources: out/shots515 = route_ab Scale 4 run on the fixed build, readme_settings.ini; out/readme32x replays).
    Homepage card (forge-infra 324153b, Playable + new image) deployed by the user (wrangler) and pushed.
-2. MOUSE AIM: linear camera curves DONE (~9 PM block). Open: uncapped top speed / build-up (YawSmoother).
+2. MOUSE AIM: linear camera curves DONE (~9 PM block). Build-up FIXED 2026-12-06 (Camera_InputAccel). Open: top speed cap.
 2a. DONE (~6 PM block): mouse DPI + Effects (shadows, bloom, DOF, haze). Not possible yet: LOD, motion blur (none
    found), AO, dust (shares the HUD sprite shader).
 2b. MOUSE IN GAME MENUS (native hover + click + cursor): see MENU MOUSE notes below.
 3. Ask the user to test RECOMP SETTINGS pad navigation (installed 12:57 PM local build).
+
+## 2026-12-06 ~11 AM: ADD TO STEAM + LAUNCHER CONTROLLER NAV (pushed 2026-12-06; no release yet)
+- runtime/include/steam_shortcut.h: copied from Project Nexus (G:/Project M/runtime/launcher/steam_shortcut.h) +
+  steamsc::AddBlacklist(dir): shortcut "Splinter Cell: Blacklist Recomp" to dir/launcher.exe, else blacklist.exe
+  (RecompLauncher / portable). Closes Steam (steam -shutdown, up to 30 s), writes userdata/*/config/shortcuts.vdf,
+  restarts Steam. Buttons: F1 > Update (SteamSection, also when RecompLauncher-managed) and launcher INPUT &
+  CONTROLS, later moved to the launcher FRONT: header pill (was "SMI UPLINK: READY"; UPDATE vX AVAILABLE
+  still wins) or, when the header has no room, a button at the globe stage bottom right. No grid art yet (none in the repo). NOT tested against the user's Steam (it would close their Steam).
+- Launcher controllers: SDL3-static (runtime/build/SDL) linked in tools/launcher/build.bat, imgui win32 gamepad
+  compiled out (IMGUI_IMPL_WIN32_DISABLE_GAMEPAD), PadsFeed maps like imgui_impl_sdl3 (only while the launcher is
+  the foreground window), NavEnableGamepad, InvisibleButtons with ImGuiButtonFlags_EnableNav (slots, header
+  buttons, back, uplink), ##panel NavFlattened, B/Circle = back to map, focus starts on LAUNCH GAME, pads released
+  (SDL_Quit) before core::Play. Launcher also got the Linear stick turning combo. Needs a real-pad test.
+- build.bat run: dist/BlacklistRecomp-Setup-0.1.0.exe + zip rebuilt locally (VERSION still 0.1.0).
+
+## 2026-12-06 ~10 AM: INPUT LATENCY MEASURED (user: "input delay, controllers too")
+- SCDA_TRACE_LATENCY=1 (new): first XamInputGetState of each guest frame -> VdSwap packet dwords 3-8 -> Frame::inputQpc
+  / swapWaitQpc / swapQpc / endQpc; renderer logs every 120 frames: poll->present, poll->shown (DXGI frame stats;
+  unreliable with tearing / VSync off), split game / pacing / cp / render.
+- User settings (Scale 3, FrameRate 120, VSync 0, fullscreen), m1 market (boot602-604): game 22 ms (~45 fps, cap not
+  reached), VdSwap pacing 0, CP 0.6, render 5, Present->screen ~6 ms fullscreen (independent flip) / ~9 windowed.
+  Frame queue + swap pacing add ~nothing at these settings.
+- Step test (boot605, map_S_FUE, SCDA_AXIS_TEST=1.0,6500,6560 + SCDA_TRACE_YAW + window dumps): yaw moves at poll
+  frame 6501, image turns at frame 6502 = 2 guest frames poll -> picture (UE3 game thread one frame ahead of render).
+  Total ~2 x frame time + ~10 ms: ~40-55 ms. Console 30 fps would be ~100 ms+.
+- What likely FEELS like delay on the stick: the engine's turn build-up. Yaw deltas per frame after the step:
+  2.8, 5.5, 8.7, 12.2, 12.6 deg -> ~4 frames to full speed (Camera_*Accel_* curves, mouse_aim.cpp restores the
+  console curves for pads). Option: a "linear stick / no turn acceleration" setting for pads.
+- Tearing presents (DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING + DXGI_PRESENT_ALLOW_TEARING when VSync off; SCDA_NO_TEARING=1
+  = old path): no measurable change fullscreen (boot603 vs 604, within run noise). Kept: standard VSync-off behavior.
+- Mouse: MouseWindow kWindow 33 ms box sum (~17 ms avg age) left as is (aim tuning).
+- TURN BUILD-UP FOUND + FIXED (~11 AM): curves Camera_InputAccel / Camera_InputAccel_ADS (0 -> 1 over time held,
+  27/30 samples) sit further down the same heap table (entries 10/11 after Merc_MoveSpeed_*). mouse_aim.cpp now finds
+  them by name and flattens them with the other curves. New [Input] StickLinear (default 0; F1 Controls + launcher):
+  the linear curves for controllers too. boot607 (StickLinear=1): full stick turns 11.6 deg on the first frame
+  (console 2.8/5.5/8.7/12.2). MouseLinear gets the same fix (the old "~0.07 deg/frame^2 build-up").
+  The old YawSmoother suspect was wrong: sub_82EC1548 registers UEAISystemicScriptAction_TurnOnSpot, and
+  YawSmoother/PitchSmoother (sub_828DFF80) belong to an animation look-at struct (fPitchMax/fYawRatio...).
+- Naming: window title (debug stats) said "Double Agent"; log renamed scda.log -> blacklist.log (main.cpp,
+  launcher ui/core, recomplauncher.json help).
 
 ## 2026-12-05 ~9:30 PM: RELEASE v0.1.0 (first public)
 - tools/launcher/build.bat zipped with Git's GNU tar (on PATH from Git Bash) -> a tar under the .zip name: now

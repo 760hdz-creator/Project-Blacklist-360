@@ -30,6 +30,8 @@
 #include "backends/imgui_impl_win32.h"
 #include "core.h"
 #include "../../runtime/include/display_devices.h"
+#include "../../runtime/include/steam_shortcut.h"
+#include <SDL3/SDL.h>
 #include "resource.h"
 #include "ui.h"
 
@@ -529,13 +531,90 @@ void Triangle(ImDrawList* dl, ImVec2 c, float s, ImU32 col)
     dl->AddTriangleFilled({ c.x - s * 0.5f, c.y - s * 0.6f }, { c.x - s * 0.5f, c.y + s * 0.6f }, { c.x + s * 0.6f, c.y }, col);
 }
 
+// ---- Controllers: any pad through SDL3 (Xbox, PlayStation, Switch, generic), mapped like imgui_impl_sdl3 ----
+// imgui_impl_win32's own gamepad code (XInput only) is compiled out: IMGUI_IMPL_WIN32_DISABLE_GAMEPAD in build.bat.
+// D-pad / left stick move, bottom face button (A / Cross) activates, right face button (B / Circle) goes back.
+SDL_Gamepad* g_pad;
+bool g_sdlPads;
+
+void PadsInit()
+{
+    if (g_sdlPads)
+        return;
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // no SDL window: input is gated by our own focus check
+    g_sdlPads = SDL_Init(SDL_INIT_GAMEPAD);
+    if (g_sdlPads)
+        ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad;
+}
+
+void PadsShutdown()
+{
+    if (g_pad)
+        SDL_CloseGamepad(g_pad), g_pad = nullptr;
+    if (g_sdlPads)
+        SDL_Quit(), g_sdlPads = false;
+}
+
+void PadsFeed(ImGuiIO& io)
+{
+    if (!g_sdlPads)
+        return;
+    SDL_UpdateGamepads();
+    SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST); // nothing reads SDL's queue
+    if (g_pad && !SDL_GamepadConnected(g_pad))
+        SDL_CloseGamepad(g_pad), g_pad = nullptr;
+    if (!g_pad)
+    {
+        int count = 0;
+        if (SDL_JoystickID* ids = SDL_GetGamepads(&count))
+        {
+            if (count > 0)
+                g_pad = SDL_OpenGamepad(ids[0]);
+            SDL_free(ids);
+        }
+    }
+    const bool on = g_pad && GetForegroundWindow() == g_hwnd;
+    auto button = [&](ImGuiKey key, SDL_GamepadButton b) { io.AddKeyEvent(key, on && SDL_GetGamepadButton(g_pad, b)); };
+    auto analog = [&](ImGuiKey key, SDL_GamepadAxis a, float v0, float v1)
+    {
+        float v = on ? (float(SDL_GetGamepadAxis(g_pad, a)) - v0) / (v1 - v0) : 0.0f;
+        v = std::clamp(v, 0.0f, 1.0f);
+        io.AddKeyAnalogEvent(key, v > 0.1f, v);
+    };
+    button(ImGuiKey_GamepadStart, SDL_GAMEPAD_BUTTON_START);
+    button(ImGuiKey_GamepadBack, SDL_GAMEPAD_BUTTON_BACK);
+    button(ImGuiKey_GamepadFaceLeft, SDL_GAMEPAD_BUTTON_WEST);
+    button(ImGuiKey_GamepadFaceRight, SDL_GAMEPAD_BUTTON_EAST);
+    button(ImGuiKey_GamepadFaceUp, SDL_GAMEPAD_BUTTON_NORTH);
+    button(ImGuiKey_GamepadFaceDown, SDL_GAMEPAD_BUTTON_SOUTH);
+    button(ImGuiKey_GamepadDpadLeft, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    button(ImGuiKey_GamepadDpadRight, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    button(ImGuiKey_GamepadDpadUp, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    button(ImGuiKey_GamepadDpadDown, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    button(ImGuiKey_GamepadL1, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    button(ImGuiKey_GamepadR1, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    button(ImGuiKey_GamepadL3, SDL_GAMEPAD_BUTTON_LEFT_STICK);
+    button(ImGuiKey_GamepadR3, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+    constexpr float dead = 8000;
+    analog(ImGuiKey_GamepadL2, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 0, 32767);
+    analog(ImGuiKey_GamepadR2, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0, 32767);
+    analog(ImGuiKey_GamepadLStickLeft, SDL_GAMEPAD_AXIS_LEFTX, -dead, -32768);
+    analog(ImGuiKey_GamepadLStickRight, SDL_GAMEPAD_AXIS_LEFTX, dead, 32767);
+    analog(ImGuiKey_GamepadLStickUp, SDL_GAMEPAD_AXIS_LEFTY, -dead, -32768);
+    analog(ImGuiKey_GamepadLStickDown, SDL_GAMEPAD_AXIS_LEFTY, dead, 32767);
+    analog(ImGuiKey_GamepadRStickLeft, SDL_GAMEPAD_AXIS_RIGHTX, -dead, -32768);
+    analog(ImGuiKey_GamepadRStickRight, SDL_GAMEPAD_AXIS_RIGHTX, dead, 32767);
+    analog(ImGuiKey_GamepadRStickUp, SDL_GAMEPAD_AXIS_RIGHTY, -dead, -32768);
+    analog(ImGuiKey_GamepadRStickDown, SDL_GAMEPAD_AXIS_RIGHTY, dead, 32767);
+}
+
 // A header button: mono text in a thin box. Returns clicked.
 bool HudButton(const char* id, const char* text, ImVec2 pos, ImU32 accent, bool active, float* outW = nullptr)
 {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float w = TextW(g_fMonoSm, text) + 18 * g_s, h = 22 * g_s;
     ImGui::SetCursorScreenPos(pos);
-    const bool click = ImGui::InvisibleButton(id, { w, h });
+    const bool click = ImGui::InvisibleButton(id, { w, h }, ImGuiButtonFlags_EnableNav);
     const bool hov = ImGui::IsItemHovered();
     const ImU32 border = active ? accent : hov ? kCyan : Cyan(0.28f);
     dl->AddRectFilled(pos, { pos.x + w, pos.y + h }, active ? Rgba(255, 179, 0, 0.16f) : hov ? Cyan(0.16f) : Rgba(6, 17, 29, 0.9f));
@@ -605,7 +684,7 @@ void Dispatch(int slot)
         }
         else if (g_busy)
             AddLog("Wait for the current operation to finish.", kAmber);
-        else if (core::Play(g_dir))
+        else if (PadsShutdown(), core::Play(g_dir)) // pads released for the game (HIDAPI devices)
         {
             SetStatus("MISSION LAUNCHED // HANDING OFF TO BLACKLIST.EXE", kGreen);
             AddLog("Game started: " + core::Utf8(g_dir) + "\\blacklist.exe", kGreen);
@@ -814,6 +893,43 @@ void DrawVideoPanel()
                  { { "100%", "100" }, { "80%", "80" }, { "60%", "60" }, { "40%", "40" }, { "20%", "20" } });
 }
 
+// "Add to Steam" (runtime/include/steam_shortcut.h), the ADD TO STEAM header button: a non-Steam shortcut to this
+// install. Own thread (Steam is closed first, up to 30 s, and started again); the result goes to the telemetry log.
+std::atomic<bool> g_steamAdding{ false };
+bool g_steamInHeader; // this frame's header pill is ADD TO STEAM (the globe-stage button is then hidden)
+std::mutex g_steamLock;
+std::string g_steamResult;
+
+void StartAddToSteam()
+{
+    if (g_steamAdding)
+        return;
+    if (g_dir.empty())
+    {
+        AddLog("Install the game first, then add it to Steam.", kAmber);
+        return;
+    }
+    g_steamAdding = true;
+    AddLog("Adding to Steam: Steam closes and reopens if it is running...", Rgba(188, 233, 247));
+    std::thread([dir = g_dir]
+    {
+        const std::string msg = steamsc::AddBlacklist(std::filesystem::path(dir));
+        std::lock_guard g(g_steamLock);
+        g_steamResult = msg;
+        g_steamAdding = false;
+    }).detach();
+}
+
+// UI thread, every frame: the finished result into the log.
+void PollAddToSteam()
+{
+    std::lock_guard g(g_steamLock);
+    if (g_steamResult.empty())
+        return;
+    AddLog(g_steamResult, g_steamResult.rfind("Added", 0) == 0 ? kGreen : kAmber);
+    g_steamResult.clear();
+}
+
 void DrawControlsPanel()
 {
     PanelHeader("INPUT & CONTROLS", "XBOX AND PLAYSTATION PADS WORK AS THEY ARE // REMAP IN-GAME: F1");
@@ -825,6 +941,8 @@ void DrawControlsPanel()
                  { { "Auto", "Auto" }, { "Xbox", "Xbox" }, { "PlayStation", "PlayStation" }, { "Keyboard", "Keyboard" } });
     SettingCombo("PlayStation / Switch pads", "Native support through SDL (when no Xbox pad is connected).", "Input", "PlayStationNative", "1",
                  { { "On", "1" }, { "Off", "0" } });
+    SettingCombo("Linear stick turning", "On: the camera turns in proportion to the right stick, without the console's slow start.",
+                 "Input", "StickLinear", "0", { { "Off (console)", "0" }, { "On", "1" } });
 }
 
 void DrawUpdatePanel()
@@ -878,11 +996,11 @@ void DrawUpdatePanel()
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAmber), "This release has no Windows setup attached.");
 }
 
-// The game writes <install>\scda.log on every start (overwritten each run). The panel shows its last
+// The game writes <install>\blacklist.log on every start (overwritten each run). The panel shows its last
 // 256 KB; attach the file to bug reports.
 std::string g_logText;
 bool g_logLoaded;
-std::wstring GameLogPath() { return g_dir.empty() ? std::wstring() : g_dir + L"\\scda.log"; }
+std::wstring GameLogPath() { return g_dir.empty() ? std::wstring() : g_dir + L"\\blacklist.log"; }
 void LoadGameLog()
 {
     g_logLoaded = true;
@@ -999,6 +1117,9 @@ void Frame()
     ImGui::SetNextWindowPos({ 0, 0 });
     ImGui::SetNextWindowSize(W);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 0, 0 });
+    static bool focused;
+    if (!focused) // gamepad navigation needs a focused window from the first frame
+        ImGui::SetNextWindowFocus(), focused = true;
     ImGui::Begin("##smi", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus |
                                        ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
     ImGui::PopStyleVar();
@@ -1092,6 +1213,7 @@ void Frame()
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Start the game directly. Hold Shift while starting to see the launcher. Also in-game: F1, Update.");
     }
+    PollAddToSteam();
     if (rightButton("##readme", "README", kAmber, g_panel == PanelReadme))
     {
         g_panel = PanelReadme;
@@ -1113,25 +1235,31 @@ void Frame()
         Play(g_sConfirm);
         AddLog(g_editAll ? "Command deck label edit mode enabled." : "Command deck labels saved.", g_editAll ? kAmber : Rgba(188, 233, 247));
     }
-    // uplink pill (clickable when there is an update); skipped when the window is too narrow
+    // Uplink pill: UPDATE vX AVAILABLE (opens the update panel) when there is one, else ADD TO STEAM. Skipped when
+    // the window is too narrow: then the globe stage shows the ADD TO STEAM button (g_steamInHeader).
+    g_steamInHeader = false;
     do
     {
         const bool avail = g_releaseState == 1 && g_release.newer;
-        std::string pill = g_releaseState == 0 ? "SMI UPLINK: CHECKING" : avail ? "UPDATE v" + g_release.tag + " AVAILABLE" : "SMI UPLINK: READY";
+        std::string pill = avail ? "UPDATE v" + g_release.tag + " AVAILABLE" : g_steamAdding ? "ADDING TO STEAM..." : "ADD TO STEAM";
         const ImU32 col = avail ? kAmber : kGreen;
         const float w = TextW(g_fMonoSm, pill.c_str()) + 16 * s;
         if (x - w < g_brandEnd)
             break; // the update still shows in the log
+        g_steamInHeader = !avail;
         x -= w;
         ImGui::SetCursorScreenPos({ x, by });
-        if (ImGui::InvisibleButton("##uplink", { w, 22 * s }) && avail)
+        if (ImGui::InvisibleButton("##uplink", { w, 22 * s }, ImGuiButtonFlags_EnableNav))
         {
-            g_panel = PanelUpdate;
             Play(g_sConfirm);
+            if (avail)
+                g_panel = PanelUpdate;
+            else
+                StartAddToSteam();
         }
-        const bool hov = avail && ImGui::IsItemHovered();
-        dl->AddRectFilled({ x, by }, { x + w, by + 22 * s }, avail ? Rgba(255, 179, 0, hov ? 0.25f : 0.10f) : Green(0.07f));
-        dl->AddRect({ x, by }, { x + w, by + 22 * s }, avail ? kAmber : Green(0.25f), 0, 0, s);
+        const bool hov = ImGui::IsItemHovered();
+        dl->AddRectFilled({ x, by }, { x + w, by + 22 * s }, avail ? Rgba(255, 179, 0, hov ? 0.25f : 0.10f) : Green(hov ? 0.22f : 0.07f));
+        dl->AddRect({ x, by }, { x + w, by + 22 * s }, avail ? kAmber : hov ? kGreen : Green(0.25f), 0, 0, s);
         Text(dl, g_fMonoSm, { x + 8 * s, by + (22 * s - g_fMonoSm->FontSize) * 0.5f }, col, pill.c_str());
         x -= 8 * s;
         const char* t = "TARGET: 555308B6 X360";
@@ -1166,7 +1294,7 @@ void Frame()
         {
             const std::string u = "UPDATE v" + g_release.tag + " AVAILABLE";
             ImGui::SetCursorScreenPos({ fx, fy });
-            if (ImGui::InvisibleButton("##fupd", { TextW(g_fMonoSm, u.c_str()), g_fMonoSm->FontSize }))
+            if (ImGui::InvisibleButton("##fupd", { TextW(g_fMonoSm, u.c_str()), g_fMonoSm->FontSize }, ImGuiButtonFlags_EnableNav))
             {
                 g_panel = PanelUpdate;
                 Play(g_sConfirm);
@@ -1235,7 +1363,11 @@ void Frame()
             const bool editing = g_editAll || g_editOne == i;
             bool click = false;
             if (!editing)
-                click = ImGui::InvisibleButton("##slot", { iw, bh });
+            {
+                click = ImGui::InvisibleButton("##slot", { iw, bh }, ImGuiButtonFlags_EnableNav);
+                if (i == 0)
+                    ImGui::SetItemDefaultFocus(); // a controller starts on PLAY
+            }
             else
                 ImGui::Dummy({ iw, bh });
             const bool hov = !editing && ImGui::IsItemHovered();
@@ -1317,6 +1449,7 @@ void Frame()
     DrawGlobe(dl, gA, gB, panel ? 0.25f : 1.0f);
     // drag to rotate
     ImGui::SetCursorScreenPos(gA);
+    ImGui::SetNextItemAllowOverlap(); // the ADD TO STEAM button sits on top of it
     ImGui::InvisibleButton("##globe", { gB.x - gA.x, gB.y - gA.y });
     g_dragging = !panel && ImGui::IsItemActive();
     if (g_dragging)
@@ -1343,6 +1476,17 @@ void Frame()
         Text(dl, g_fMonoSm, { gB.x - 14 * s - TextW(g_fMonoSm, d), ly + lh }, kMuted, d);
         // hotspot strip
         const ImVec2 ta(gA.x + 14 * s, gB.y - 10 * s - 24 * s), tb(gB.x - 14 * s, gB.y - 10 * s);
+        // ADD TO STEAM, bottom right of the globe stage, when the header pill has no room (default width)
+        if (!g_steamInHeader)
+        {
+            const char* label = g_steamAdding ? "ADDING TO STEAM..." : "ADD TO STEAM";
+            const float bw = TextW(g_fMonoSm, label) + 18 * s;
+            if (HudButton("##steam", label, { tb.x - bw, ta.y - 30 * s }, kGreen, g_steamAdding))
+            {
+                Play(g_sConfirm);
+                StartAddToSteam();
+            }
+        }
         dl->AddRectFilled(ta, tb, Rgba(3, 10, 19, 0.85f));
         dl->AddRect(ta, tb, Cyan(0.25f), 0, 0, s);
         const Hotspot& h = kHotspots[g_activeHotspot];
@@ -1356,14 +1500,16 @@ void Frame()
     {
         ImGui::SetCursorScreenPos({ gA.x + 18 * s, gA.y + 14 * s });
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-        ImGui::BeginChild("##panel", { gB.x - gA.x - 36 * s, gB.y - gA.y - 28 * s }, ImGuiChildFlags_None, ImGuiWindowFlags_None);
+        ImGui::BeginChild("##panel", { gB.x - gA.x - 36 * s, gB.y - gA.y - 28 * s }, ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_None);
         // back link
         const char* back = "BACK TO MAP";
         const float bw = TextW(g_fMonoSm, back) + 12 * s;
         const ImVec2 bp(ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - bw, ImGui::GetCursorScreenPos().y);
         const ImVec2 save = ImGui::GetCursorScreenPos();
         ImGui::SetCursorScreenPos(bp);
-        if (ImGui::InvisibleButton("##back", { bw, g_fMonoSm->FontSize + 2 * s }))
+        // B / Circle also goes back (unless it is closing an open combo list)
+        if (ImGui::InvisibleButton("##back", { bw, g_fMonoSm->FontSize + 2 * s }, ImGuiButtonFlags_EnableNav) ||
+            (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)))
         {
             g_panel = PanelMap;
             Play(g_sConfirm);
@@ -1784,6 +1930,8 @@ int Main(const std::wstring& updateDir, bool updatePlay)
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr;
     ImGui_ImplWin32_Init(g_hwnd);
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    PadsInit();
     ImGui_ImplDX11_Init(g_dev, g_ctx);
     BuildFonts();
     ApplyStyle();
@@ -1846,6 +1994,7 @@ int Main(const std::wstring& updateDir, bool updatePlay)
         DrainEvents();
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
+        PadsFeed(ImGui::GetIO());
         ImGui::NewFrame();
         Frame();
         ImGui::Render();
@@ -1870,6 +2019,7 @@ int Main(const std::wstring& updateDir, bool updatePlay)
     if (g_iconSrv)
         g_iconSrv->Release();
     ImGui_ImplDX11_Shutdown();
+    PadsShutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
     DestroyWindow(g_hwnd);

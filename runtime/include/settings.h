@@ -78,6 +78,9 @@ struct InputSettings
     // Linear mouse aim: while the keyboard/mouse is in use the camera's turn-speed curves are made linear (the
     // console curves give a half-deflected stick ~5% of the turn speed, so slow mouse moves barely turned).
     bool mouseLinear = true;
+    // Linear stick turning: the same linear curves while a controller is in use (no slow start at small
+    // deflections, no turn build-up from the console accel curves). Off = console feel.
+    bool stickLinear = false;
     bool sdlGamepads = true;       // [Input] PlayStationNative: SDL3 gamepads (PlayStation, Switch) when no XInput pad
     std::string buttonPrompts = "Auto"; // [Input] ButtonPrompts: Auto|Xbox|PlayStation|Keyboard (prompts.h)
 };
@@ -89,7 +92,7 @@ struct UpdateSettings
 };
 
 DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini); // defaults if missing/invalid
-InputSettings LoadInputSettings(const std::filesystem::path& ini);     // [Input] MouseLook, MouseSensitivity, MouseDPI, MouseInvertY, MouseLinear, PlayStationNative, ButtonPrompts
+InputSettings LoadInputSettings(const std::filesystem::path& ini);     // [Input] MouseLook, MouseSensitivity, MouseDPI, MouseInvertY, MouseLinear, StickLinear, PlayStationNative, ButtonPrompts
 UpdateSettings LoadUpdateSettings(const std::filesystem::path& ini);
 // [Audio] Volume=0..100 (percent, default 100): host master volume over the game's own mix (F1 Audio tab).
 uint32_t AudioVolumeSetting();

@@ -635,7 +635,7 @@
       "id": "linear",
       "label": "Linear mouse aim",
       "group": "Controls",
-      "help": "The camera turns in proportion to the mouse instead of through the console stick curve. Controllers keep the console feel.",
+      "help": "The camera turns in proportion to the mouse instead of through the console stick curve.",
       "choices": [
         {
           "label": "On",
@@ -652,6 +652,29 @@
       ],
       "defaults": {
         "Input/MouseLinear": "1"
+      }
+    },
+    {
+      "id": "sticklinear",
+      "label": "Linear stick turning",
+      "group": "Controls",
+      "help": "With a controller the camera turns in proportion to the right stick, without the console's slow start. Off keeps the console feel.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "Input/StickLinear": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "Input/StickLinear": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "Input/StickLinear": "0"
       }
     },
     {
@@ -722,7 +745,7 @@
     {
       "id": "logs",
       "label": "Logs",
-      "help": "The game's log (scda.log), for bug reports.",
+      "help": "The game's log (blacklist.log), for bug reports.",
       "open": "logs"
     }
   ],

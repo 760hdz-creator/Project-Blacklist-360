@@ -26,6 +26,8 @@
 #include "updater.h"
 #include <achievements.h>
 #include <map>
+#include <steam_shortcut.h>
+#include <thread>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -452,7 +454,12 @@ void ControlsTab()
     if (ImGui::Checkbox("Linear mouse aim", &linear))
         SaveSetting(ini, "Input", "MouseLinear", linear ? "1" : "0"), InputSettingsChanged();
     Hint("On: the camera turns in proportion to how far you move the mouse (no console response curve, so slow "
-         "aiming is no longer sluggish). Controllers keep the console curve. The game still limits the top turn speed.");
+         "aiming is no longer sluggish). The game still limits the top turn speed.");
+    bool stick = in.stickLinear;
+    if (ImGui::Checkbox("Linear stick turning", &stick))
+        SaveSetting(ini, "Input", "StickLinear", stick ? "1" : "0"), InputSettingsChanged();
+    Hint("On: with a controller the camera turns in proportion to the right stick and without the console's slow "
+         "start. Off: the console feel.");
 
     ImGui::SeparatorText("Keyboard and mouse");
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -580,6 +587,37 @@ void AudioTab()
     if (ImGui::IsItemDeactivatedAfterEdit())
         SaveSetting(SettingsPath(), "Audio", "Volume", std::to_string(volume));
     Hint("The whole game's sound, on top of the game's own Music / Effects / Voice sliders.");
+}
+
+// "Add to Steam" (steam_shortcut.h): a non-Steam shortcut to this install. Runs on its own thread: Steam is closed
+// first (up to 30 s) and started again.
+void SteamSection()
+{
+    static std::atomic<bool> adding{ false };
+    static std::mutex lock;
+    static std::string result;
+    ImGui::SeparatorText("Steam");
+    ImGui::TextWrapped("Adds the game to your Steam library (Big Picture, Steam Input, launching from Steam). "
+                       "Steam closes and reopens if it is running.");
+    ImGui::BeginDisabled(adding);
+    if (ImGui::Button(adding ? "Adding..." : "Add to Steam"))
+    {
+        adding = true;
+        std::thread([]
+        {
+            wchar_t self[MAX_PATH];
+            GetModuleFileNameW(nullptr, self, MAX_PATH);
+            const std::string msg = steamsc::AddBlacklist(std::filesystem::path(self).parent_path());
+            RuntimeLog("[steam] %s\n", msg.c_str());
+            std::lock_guard g(lock);
+            result = msg;
+            adding = false;
+        }).detach();
+    }
+    ImGui::EndDisabled();
+    std::lock_guard g(lock);
+    if (!result.empty())
+        ImGui::TextDisabled("%s", result.c_str());
 }
 
 void UpdateTab()
@@ -837,7 +875,7 @@ void Menu()
                 g_capture = -1; // left the Controls tab
             body("Audio", 3, [] { AudioTab(); });
             body("Achievements", 4, [] { AchievementsTab(); });
-            body("Update", 5, [] { UpdateTab(); });
+            body("Update", 5, [] { UpdateTab(); SteamSection(); });
             ImGui::EndTabBar();
             g_openTab = -1;
         }
@@ -1029,7 +1067,7 @@ void PageMenu()
     case 2: ControlsTab(); break;
     case 3: AudioTab(); break;
     case 4: AchievementsTab(); break;
-    default: UpdateTab(); break;
+    default: UpdateTab(); SteamSection(); break;
     }
     ImGui::PopTextWrapPos();
     ImGui::PopItemWidth();

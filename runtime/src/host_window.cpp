@@ -495,7 +495,7 @@ static void RenderThread(DisplaySettings s)
                     }
             }
             wchar_t title[200];
-            swprintf(title, 200, L"Splinter Cell: Double Agent Recomp - frame %llu draws %u (drawn %u skipped %u) resolves %u shaders %u compiled %u failed %u",
+            swprintf(title, 200, L"Splinter Cell: Blacklist Recomp - frame %llu draws %u (drawn %u skipped %u) resolves %u shaders %u compiled %u failed %u",
                 (unsigned long long)frame.stats.frame, frame.stats.draws, renderer.LastDrawn(), renderer.LastSkipped(),
                 frame.stats.resolves, frame.stats.shaders,
                 ShaderCompilerReadyCount(), ShaderCompilerFailedCount());

@@ -213,8 +213,14 @@ default. QUIT GAME in the pause menu closes the game.
   middle mouse gadget, Alt mark, Ctrl execute, F goggles, Z decoy, U fire mode, 1 / 2 / 3 weapons, wheel rolls
   weapons. Mouse sensitivity, invert and your mouse's DPI (so the same hand movement turns the same on any
   mouse). Linear mouse aim (on by default): the camera turns in proportion to your mouse movement instead of
-  through the console stick curve, which made slow aiming sluggish; controllers keep the console feel. Every action can be rebound to a key or mouse button, and controller buttons can be swapped or
+  through the console stick curve, which made slow aiming sluggish, and at full speed from the first frame.
+  Linear stick turning (off by default) does the same for controllers: no slow start when you push the right
+  stick. Every action can be rebound to a key or mouse button, and controller buttons can be swapped or
   turned off.
+- **Add to Steam:** one button (on the launcher's front screen, or F1 > Update) adds the game to your Steam
+  library for Big Picture and Steam Input. Steam closes and reopens if it is running.
+- **Controller in the launcher:** any controller (Xbox, PlayStation, Switch) moves through the launcher; A /
+  Cross selects, B / Circle goes back.
 - **Button prompts for your controller:** Xbox, PlayStation (the game's own PlayStation icons, read from your
   disc files), or keyboard and mouse (showing the keys you bound). Auto (the default) switches to the device you
   used last and starts with controller icons; F1 > Controls > Button prompts sets it.
@@ -233,7 +239,23 @@ default. QUIT GAME in the pause menu closes the game.
 ## Progress log
 
 <details>
-<summary><b>2026-12-05</b> (click to expand)</summary>
+<summary><b>2026-12-06</b> (click to expand)</summary>
+
+- **Controller turning without the slow start.** Measured with a scripted stick push: the camera took four frames
+  to reach full turn speed (2.8, 5.5, 8.7, 12.2 degrees per frame), from the game's Camera_InputAccel curves.
+  Linear stick turning (F1 > Controls, launcher INPUT & CONTROLS) flattens them: full speed on the first frame.
+  Linear mouse aim gets the same fix.
+- **Input latency measured.** A new trace (SCDA_TRACE_LATENCY=1) times each frame from its first controller read
+  to the screen: about two game frames plus ~10 ms, most of it the game's own frame time. With V-Sync off the
+  picture is now shown at once (tearing allowed) instead of waiting for the next refresh.
+- **Add to Steam** in the launcher and F1 > Update, and **controller navigation in the launcher** (any pad
+  through SDL3).
+- The window title no longer says Double Agent, and the log file is now blacklist.log.
+
+</details>
+
+<details>
+<summary><b>2026-12-05</b></summary>
 
 - **DLC, Uplay rewards and Alpha gear unlocked.** Xbox Live, Uplay and the Spider-Bot phone app are gone, so
   their items could no longer be unlocked. The 30 Xbox Live pre-order and DLC packs (early-access weapons, suit

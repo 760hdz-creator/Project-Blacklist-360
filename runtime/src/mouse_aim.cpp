@@ -1,4 +1,5 @@
-// Mouse aim: linear camera turn curves while the keyboard/mouse is in use ([Input] MouseLinear, default on).
+// Mouse aim: linear camera turn curves while the keyboard/mouse is in use ([Input] MouseLinear, default on) or a
+// controller is ([Input] StickLinear, default off).
 //
 // Mouse look is stick emulation (input.cpp): the mouse becomes the right stick. The pad poll sub_82522E38 hands each
 // stick axis to sub_8288B650(r3, r4 client, r5 key, f1 value, f2 dt) (key 226 = right X, 233 = right Y), which
@@ -42,6 +43,11 @@ const char* const kFirst = "Camera_YawSpeed_Default";
 const char* const kNames[kEntries] = { "Camera_YawSpeed_Default", "Camera_PitchSpeed_Default", "Camera_YawSpeed_FPS",
                                        "Camera_PitchSpeed_FPS", "Camera_YawAccel_Default", "Camera_PitchAccel_Default",
                                        "Camera_YawAccel_FPS", "Camera_PitchAccel_FPS" };
+// Stick input build-up (0 -> 1 over the time the stick is held; ADS = aiming down sights): further down the same
+// table (entries 10 / 11 in mission 1, after Merc_MoveSpeed_*), looked up by name. These, not the Accel curves above,
+// make a full stick push turn 2.8 / 5.5 / 8.7 / 12.2 deg over its first frames (boot605/606, S_FUE).
+constexpr int kExtras = 2, kManaged = kEntries + kExtras, kExtraSearch = 32;
+const char* const kExtraNames[kExtras] = { "Camera_InputAccel", "Camera_InputAccel_ADS" };
 
 float LoadF(uint8_t* base, uint32_t a)
 {
@@ -117,8 +123,9 @@ struct Curves
 {
     std::atomic<uint32_t> found{ 0 }; // background search result
     std::atomic<bool> searching{ false };
-    uint32_t table = 0, samples[kEntries]{}, count[kEntries]{}; // what the game thread manages (saved pointers, counts)
-    float original[kEntries][kMaxSamples]{};
+    // What the game thread manages: entry address, saved sample pointer and count (count 0 = extra not in this table).
+    uint32_t table = 0, entry[kManaged]{}, samples[kManaged]{}, count[kManaged]{};
+    float original[kManaged][kMaxSamples]{};
     bool linear = false;
 };
 Curves g_curves;
@@ -126,7 +133,7 @@ Curves g_curves;
 void Restore(uint8_t* base)
 {
     Curves& c = g_curves;
-    for (int i = 0; i < kEntries; i++)
+    for (int i = 0; i < kManaged; i++)
         for (uint32_t k = 0; k < c.count[i]; k++)
             StoreF(base, c.samples[i] + 4 * k, c.original[i][k]);
     c.linear = false;
@@ -135,9 +142,9 @@ void Restore(uint8_t* base)
 void MakeLinear(uint8_t* base)
 {
     Curves& c = g_curves;
-    for (int i = 0; i < kEntries; i++)
+    for (int i = 0; i < kManaged; i++)
     {
-        const bool accel = i >= 4;
+        const bool accel = i >= 4; // Accel curves and the InputAccel extras: full speed at once
         for (uint32_t k = 0; k < c.count[i]; k++)
             StoreF(base, c.samples[i] + 4 * k, accel ? 1.0f : float(k) / float(c.count[i] - 1));
     }
@@ -154,14 +161,15 @@ void CurvesTick(uint8_t* base)
         return;
     lastCheck = frame;
     bool intact = c.table && Valid(base, c.table);
-    for (int i = 0; intact && i < kEntries; i++)
-        intact = PPC_LOAD_U32(c.table + i * kStride + kSamplesPtr) == c.samples[i] &&
-                 PPC_LOAD_U32(c.table + i * kStride + kCount) == c.count[i]; // else re-pointed: a new table
+    for (int i = 0; intact && i < kManaged; i++)
+        intact = !c.count[i] || (strcmp((const char*)base + c.entry[i], i < kEntries ? kNames[i] : kExtraNames[i - kEntries]) == 0 &&
+                 PPC_LOAD_U32(c.entry[i] + kSamplesPtr) == c.samples[i] &&
+                 PPC_LOAD_U32(c.entry[i] + kCount) == c.count[i]); // else re-pointed: a new table
     // A map can rebuild the table in place: linear samples gone means the game wrote its own again.
     if (intact && c.linear && LoadF(base, c.samples[0] + 4 * 1) != 1.0f / float(c.count[0] - 1))
         c.linear = false;
     if (intact && !c.linear)
-        for (int i = 0; i < kEntries; i++)
+        for (int i = 0; i < kManaged; i++)
             for (uint32_t k = 0; k < c.count[i]; k++)
                 c.original[i][k] = LoadF(base, c.samples[i] + 4 * k);
     if (!intact)
@@ -172,15 +180,33 @@ void CurvesTick(uint8_t* base)
         if (found && Valid(base, found))
         {
             c.table = found;
-            for (int i = 0; i < kEntries; i++)
+            for (int i = 0; i < kManaged; i++)
             {
-                c.samples[i] = PPC_LOAD_U32(found + i * kStride + kSamplesPtr);
-                c.count[i] = PPC_LOAD_U32(found + i * kStride + kCount);
+                c.entry[i] = c.count[i] = 0;
+                if (i < kEntries)
+                    c.entry[i] = found + i * kStride;
+                else // extras: the next entries of the table, by name
+                    for (int j = kEntries; j < kExtraSearch && !c.entry[i]; j++)
+                    {
+                        const uint32_t e = found + j * kStride;
+                        if (!Readable(base, e, kStride))
+                            break;
+                        if (strcmp((const char*)base + e, kExtraNames[i - kEntries]) == 0)
+                            c.entry[i] = e;
+                    }
+                if (!c.entry[i])
+                    continue;
+                const uint32_t count = PPC_LOAD_U32(c.entry[i] + kCount), samples = PPC_LOAD_U32(c.entry[i] + kSamplesPtr);
+                if (count < 2 || count > kMaxSamples || !Readable(base, samples, count * 4))
+                    continue;
+                c.samples[i] = samples;
+                c.count[i] = count;
                 for (uint32_t k = 0; k < c.count[i]; k++)
                     c.original[i][k] = LoadF(base, c.samples[i] + 4 * k);
             }
             c.linear = false;
-            RuntimeLog("[aim] camera curves at %08X\n", found);
+            RuntimeLog("[aim] camera curves at %08X (input accel %s, ADS %s)\n", found, c.count[kEntries] ? "found" : "missing",
+                       c.count[kEntries + 1] ? "found" : "missing");
         }
         else if ((!lastSearch || frame - lastSearch > 150) && !c.searching.exchange(true)) // menus: no table, retry every ~5 s
             lastSearch = frame, std::thread([base]
@@ -195,11 +221,13 @@ void CurvesTick(uint8_t* base)
         if (!c.table)
             return;
     }
-    const bool want = CurrentInputSettings().mouseLinear && LastInputKeyboard();
+    const InputSettings in = CurrentInputSettings();
+    const bool keyboard = LastInputKeyboard();
+    const bool want = keyboard ? in.mouseLinear : in.stickLinear;
     if (want && !c.linear)
-        MakeLinear(base), RuntimeLog("[aim] camera curves linear (keyboard/mouse)\n");
+        MakeLinear(base), RuntimeLog("[aim] camera curves linear (%s)\n", keyboard ? "keyboard/mouse" : "controller");
     else if (!want && c.linear)
-        Restore(base), RuntimeLog("[aim] camera curves console (pad)\n");
+        Restore(base), RuntimeLog("[aim] camera curves console (%s)\n", keyboard ? "keyboard/mouse" : "controller");
 }
 } // namespace
 

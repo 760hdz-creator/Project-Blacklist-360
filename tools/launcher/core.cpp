@@ -1128,7 +1128,7 @@ bool Play(const std::wstring& dir)
     std::wstring cmd = L"\"" + exe + L"\"";
     STARTUPINFOW si{ sizeof si };
     PROCESS_INFORMATION pi;
-    // CREATE_NO_WINDOW: blacklist.exe is a console program; no console window behind the game (it logs to scda.log).
+    // CREATE_NO_WINDOW: blacklist.exe is a console program; no console window behind the game (it logs to blacklist.log).
     if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, dir.c_str(), &si, &pi))
         return false;
     CloseHandle(pi.hThread);
