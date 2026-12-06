@@ -21,6 +21,9 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   root, "repo" set, no self-update when RECOMPLAUNCHER=1 (updater::ManagedByRecompLauncher: no startup check, no
   Install, F1 Update tab says so), new settings in recomplauncher.json (shadows, bloom slider, DOF, haze, sensitivity
   slider, DPI, linear aim). Slider "format" is what gets written to the ini (no "%%").
+- RELEASED v0.1.0 on forge, GitLab, GitHub (assets 33 MB). Forge (Cloudflare) and GitLab reject uploads >100 MB:
+  build.bat LZMS-packs blacklist.exe/xex_dump.exe (pack.cpp, cabinet.dll), core.cpp WriteResource unpacks (sha256 checked).
+  Tag v0.1.0 points at 4285a78 (packing commit 88ae6b8 came after; tag not moved, would need a force push).
 
 ## 2026-12-05 ~9 PM: LINEAR MOUSE AIM ([Input] MouseLinear, default on)
 - The aim feel comes from named camera tuning curves in a heap table (runtime/src/mouse_aim.cpp header has the
