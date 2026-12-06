@@ -1,5 +1,5 @@
 #include "resource.h"
 1 24 "launcher.manifest"
-IDR_GAME_EXE RCDATA "../../runtime/build/blacklist.exe"
-IDR_XEX_DUMP RCDATA "../xex_dump/xex_dump.exe"
+IDR_GAME_EXE RCDATA "blacklist.exe.lzms"
+IDR_XEX_DUMP RCDATA "xex_dump.exe.lzms"
 IDI_APP ICON "app.ico"

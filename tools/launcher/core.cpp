@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <bcrypt.h>
+#include <compressapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <winhttp.h>
@@ -135,12 +136,23 @@ bool WriteResource(int id, const std::wstring& path)
     if (!r)
         return false;
     HGLOBAL g = LoadResource(nullptr, r);
-    const DWORD size = SizeofResource(nullptr, r);
+    const DWORD packed = SizeofResource(nullptr, r);
+    // LZMS-packed at build time (pack.cpp) to keep the setup under the forge's and GitLab's 100 MB upload limit.
+    DECOMPRESSOR_HANDLE d;
+    if (!CreateDecompressor(COMPRESS_ALGORITHM_LZMS, nullptr, &d))
+        return false;
+    SIZE_T size = 0;
+    Decompress(d, LockResource(g), packed, nullptr, 0, &size);
+    std::vector<char> data(size);
+    const bool unpacked = size && Decompress(d, LockResource(g), packed, data.data(), data.size(), &size);
+    CloseDecompressor(d);
+    if (!unpacked)
+        return false;
     HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE)
         return false;
     DWORD wrote;
-    const bool ok = WriteFile(f, LockResource(g), size, &wrote, nullptr) && wrote == size;
+    const bool ok = WriteFile(f, data.data(), DWORD(size), &wrote, nullptr) && wrote == DWORD(size);
     CloseHandle(f);
     if (!ok)
         DeleteFileW(path.c_str());
