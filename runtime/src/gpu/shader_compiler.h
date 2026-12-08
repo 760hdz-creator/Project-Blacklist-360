@@ -24,6 +24,8 @@ const CompiledShader& GetCompiledShader(const ShaderBlob& blob, const std::files
 // compile on the spot as before.
 const CompiledShader* GetCompiledShaderAsync(const ShaderBlob& blob, const std::filesystem::path& cacheDir);
 uint32_t ShaderCompilerPendingCount();
+// Waits until none of blobs is still compiling in the background, at most maxMs. True when all are done.
+bool WaitShadersPending(const std::vector<const ShaderBlob*>& blobs, double maxMs);
 
 void PrecompileShaders(const std::vector<const ShaderBlob*>& blobs, const std::filesystem::path& cacheDir);
 

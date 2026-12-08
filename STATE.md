@@ -5,6 +5,37 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-07 ~11 PM: TESTER REPORT on v0.1.1 (log: G:\Project Delta\project-blacklist-360-report-189457-blacklist.log)
+Report: tri-rotor parts very dark; "4th mission: the initial screen burned into the tri-rotor camera, hard to
+progress"; audio stutter in cutscenes; shader issues in cutscenes. 4 h log (HUB -> S_CON -> S_NOU), no crash.
+- Mission numbering: briefing videos 05_* -> S_CON, 06_* -> S_NOU; "4th mission" is most likely S_NOU. Their log
+  opens SE_Trirotor_Transition.bik in S_NOU ~20 min in (scripted tri-rotor part), then a checkpoint save.
+- TRI-ROTOR REPRO (gadget): saves scratch/saves/map_S_CON_tri / map_S_NOU_tri = GI_Sticky_Camera replaced by
+  "\x11GI_Quadrocopter\0\0" (same length; a 1-byte shorter string breaks the save -> new game). Routes
+  scratch/route_tri4.txt (S_CON) / route_tri5.txt (S_NOU): hold LEFT = gadget wheel, stick up-right = tri-rotor,
+  LB deploys. boot615/616 (S_CON), 617/618 (S_NOU). Capture scratch/cap330 (S_CON Scale 1, frame 5000).
+  Tri-rotor look = the tonemap pass 5ae7f71f itself (black and white + grain, s2 128x128 noise), then two extra
+  passes ps a2ea4fe3 / fa34bab8 (radial blur, s1 1x720 k_8 scanlines) before FXAA. Sky / far scene near black;
+  S_NOU at night almost all black. NO reference yet: do not touch the tonemap until compared with real footage.
+  D-pad up (vision modes) does nothing in the drone. No burn-in seen with the gadget, no stale texture
+  (SCDA_TRACE_STALE clean). The burn-in is likely the scripted S_NOU part (transition video / its overlay).
+- BLOCKED ON: the tester's save folder (%LOCALAPPDATA%\BlacklistRecomp\content\00000001) = checkpoint at the
+  S_NOU tri-rotor part, + which cutscene / a screenshot for the shader issue. Asked the user 2026-12-07.
+- SHADERS (likely the cutscene issue): a fresh shader cache skips every draw whose shader is still compiling
+  (async). Cold S_NOU run (scratch/saves/map_S_NOU_cold = save without shadercache, SCDA_TRACE_SKIP=1): 100 shader
+  pairs skipped after frame 2500 (boot619). Now the frame waits up to SCDA_SHADER_WAIT_MS (default 100) for its new
+  shaders (WaitShadersPending) and 8 compile threads (was 4): 56 (boot623); 50 ms -> 85, 250 ms -> 28 (250 ms
+  hitches at level start, boot621). 0 = old behaviour.
+- AUDIO: new periodic line "[audio] last 30 s: N underruns, N dropped frames, N late ticks (worst X ms)" (only when
+  non-zero). SCDA_DUMP_AUDIO is written before the XAudio2 queue: it cannot show an output stutter. Our runs: 0
+  underruns / 0 drops, 1-3 late ticks (<= 24 ms). The pump is QPC-paced with no prebuffer (queue grows only after
+  a stall, kMaxQueued 16 drops): device-paced pump with a 4-6 buffer target is the fix candidate once a tester log
+  shows underruns or drops.
+- Not reported, seen in their log: private bytes 4 -> 18 GB over 4 h (+4.3 GB between 12656 s and 13163 s,
+  level changes), working set flat ~1.4 GB. Our 6-min runs are flat (~8 GB). Leak on level transitions? Check.
+- Their [hitch] lines say "shaders compiled 63" on every hitch from frame 137k on: a cumulative counter, not
+  per frame (readers: do not read it as 63 compiles in that frame).
+
 ## NEXT (user requests, 2026-12-05 ~4 PM)
 1. README REFRESH DONE (c19ea47, pushed): tools/readme_shots.py + spec out/rs/final_cmp.json / gallery.json
    (sources: out/shots515 = route_ab Scale 4 run on the fixed build, readme_settings.ini; out/readme32x replays).

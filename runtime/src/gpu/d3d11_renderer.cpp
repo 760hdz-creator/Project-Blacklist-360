@@ -5501,10 +5501,20 @@ void D3D11Renderer::Present(const Frame& frame)
             }
             // Default: queue them all for the background compilers now (no wait); SCDA_SYNC_SHADERS=1:
             // compile in parallel and wait (the old hitch, never pop-in).
+            // Then wait up to SCDA_SHADER_WAIT_MS (default 100) for them: most new shaders finish within
+            // that, so a cutscene's first frames draw everything instead of skipping characters or
+            // post passes (tester report: "shader issues during cutscenes" on a fresh cache). A short
+            // hitch the first time only; longer compiles still fall back to skipping. 0 = no wait.
             static const bool sync = getenv("SCDA_SYNC_SHADERS") != nullptr;
+            static const double waitMs = getenv("SCDA_SHADER_WAIT_MS") ? atof(getenv("SCDA_SHADER_WAIT_MS")) : 100.0;
             if (!sync)
+            {
+                bool queued = false;
                 for (const ShaderBlob* b : blobs)
-                    GetCompiledShaderAsync(*b, cacheDir);
+                    queued |= GetCompiledShaderAsync(*b, cacheDir) == nullptr;
+                if (queued && waitMs > 0)
+                    WaitShadersPending(blobs, waitMs);
+            }
             else if (blobs.size() > 1)
                 PrecompileShaders(blobs, cacheDir);
         }

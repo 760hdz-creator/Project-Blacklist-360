@@ -386,6 +386,7 @@ namespace
 {
 std::mutex g_asyncMutex;
 std::condition_variable g_asyncWake;
+std::condition_variable g_asyncDone; // a background compile finished (WaitShadersPending)
 std::vector<const ShaderBlob*> g_asyncQueue;
 std::unordered_set<uint64_t> g_asyncPending;
 std::filesystem::path g_asyncCacheDir;
@@ -412,10 +413,25 @@ void AsyncWorker()
                 g_readyCount++;
             g_compiled.emplace(blob->hash, std::move(shader));
         }
-        std::lock_guard lock(g_asyncMutex);
-        g_asyncPending.erase(blob->hash);
+        {
+            std::lock_guard lock(g_asyncMutex);
+            g_asyncPending.erase(blob->hash);
+        }
+        g_asyncDone.notify_all();
     }
 }
+}
+
+bool WaitShadersPending(const std::vector<const ShaderBlob*>& blobs, double maxMs)
+{
+    const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(int64_t(maxMs * 1000.0));
+    std::unique_lock lock(g_asyncMutex);
+    return g_asyncDone.wait_until(lock, until, [&] {
+        for (const ShaderBlob* b : blobs)
+            if (g_asyncPending.count(b->hash))
+                return false;
+        return true;
+    });
 }
 
 const CompiledShader* GetCompiledShaderAsync(const ShaderBlob& blob, const std::filesystem::path& cacheDir)
@@ -448,7 +464,7 @@ const CompiledShader* GetCompiledShaderAsync(const ShaderBlob& blob, const std::
     {
         g_asyncStarted = true;
         g_asyncCacheDir = cacheDir;
-        const unsigned threads = std::max(1u, std::min(4u, std::thread::hardware_concurrency() / 2));
+        const unsigned threads = std::max(1u, std::min(8u, std::thread::hardware_concurrency() / 2));
         for (unsigned i = 0; i < threads; i++)
             std::thread(AsyncWorker).detach();
     }

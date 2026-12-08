@@ -33,6 +33,15 @@ static Client g_clients[kMaxClients];
 static std::atomic<bool> g_pumpStarted;
 static void FlushMix();
 
+// Output health, logged every 30 s when anything went wrong (stutter reports from tester logs):
+// underruns = the host voice had nothing queued when the next frame arrived (audible gap),
+// drops = the queue was full and the frame was thrown away (audible skip), late = pump ticks more
+// than 2 frames (~11 ms) behind schedule (the guest callback or the thread was slow).
+static uint32_t g_underruns, g_drops, g_lateTicks;
+static double g_maxLateMs;
+static bool g_voiceFed;
+static void AudioHealthReport();
+
 // A title thread (title.h): it stops with the title; the next instance's client registration
 // starts it again on the same guest context (service region, allocated once).
 static DWORD WINAPI AudioPump(void*)
@@ -52,6 +61,7 @@ static DWORD WINAPI AudioPump(void*)
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&next);
     const LONGLONG period = freq.QuadPart * 256 / 48000;
+    LONGLONG reportAt = next.QuadPart + freq.QuadPart * 30;
     for (;;)
     {
         QueryPerformanceCounter(&now);
@@ -59,6 +69,16 @@ static DWORD WINAPI AudioPump(void*)
         {
             TitleSleep(1);
             continue;
+        }
+        if (now.QuadPart > next.QuadPart + period * 2)
+        {
+            g_lateTicks++;
+            g_maxLateMs = std::max(g_maxLateMs, double(now.QuadPart - next.QuadPart) * 1000.0 / double(freq.QuadPart));
+        }
+        if (now.QuadPart >= reportAt)
+        {
+            reportAt = now.QuadPart + freq.QuadPart * 30;
+            AudioHealthReport();
         }
         next.QuadPart += period;
         if (now.QuadPart > next.QuadPart + period * 8)
@@ -186,6 +206,16 @@ void OpenOutput()
 }
 }
 
+static void AudioHealthReport()
+{
+    std::lock_guard lock(g_outLock);
+    if (g_underruns || g_drops || g_lateTicks)
+        RuntimeLog("[audio] last 30 s: %u underruns, %u dropped frames, %u late ticks (worst %.0f ms)\n",
+                   g_underruns, g_drops, g_lateTicks, g_maxLateMs);
+    g_underruns = g_drops = g_lateTicks = 0;
+    g_maxLateMs = 0;
+}
+
 void AudioSetVolume(float volume)
 {
     std::lock_guard lock(g_outLock);
@@ -253,8 +283,16 @@ static void FlushMix()
         WriteDumpHeader();
     }
     XAUDIO2_VOICE_STATE state;
-    if (g_voice && (g_voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED), state.BuffersQueued < kMaxQueued))
+    if (!g_voice)
+        return;
+    g_voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+    if (state.BuffersQueued == 0 && g_voiceFed)
+        g_underruns++;
+    if (state.BuffersQueued >= kMaxQueued)
+        g_drops++;
+    else
     {
+        g_voiceFed = true;
         XAUDIO2_BUFFER buffer{};
         buffer.AudioBytes = sizeof(g_ring[0]);
         buffer.pAudioData = reinterpret_cast<const BYTE*>(stereo);
