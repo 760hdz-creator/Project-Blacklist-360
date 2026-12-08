@@ -19,6 +19,7 @@ progress"; audio stutter in cutscenes; shader issues in cutscenes. 4 h log (HUB 
   S_NOU at night almost all black. NO reference yet: do not touch the tonemap until compared with real footage.
   D-pad up (vision modes) does nothing in the drone. No burn-in seen with the gadget, no stale texture
   (SCDA_TRACE_STALE clean). The burn-in is likely the scripted S_NOU part (transition video / its overlay).
+- RELEASED v0.1.2 2026-12-07 ~11:40 PM (shader wait + audio log) on forge, GitLab, GitHub.
 - BLOCKED ON: the tester's save folder (%LOCALAPPDATA%\BlacklistRecomp\content\00000001) = checkpoint at the
   S_NOU tri-rotor part, + which cutscene / a screenshot for the shader issue. Asked the user 2026-12-07.
 - SHADERS (likely the cutscene issue): a fresh shader cache skips every draw whose shader is still compiling
