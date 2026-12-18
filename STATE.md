@@ -5,6 +5,29 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-18: SPEED x2 (parse-time fences + late occlusion counts) - NOT RELEASED, NOT PUSHED
+Bench: `sh scratch/perf_ab.sh NAME [ENV=VALUE...]` (m1 market, Scale 1, cap off, 60 s after 150 s, Tracy).
+- Results (out/perf/ab_*.txt): old default 57.6 fps (1% low 46.8); SCDA_LATE_QUERIES=1 alone 62.1;
+  SCDA_CP_FENCES=2 alone 46.3 (worse: every query wait then hands over a partial frame); both 117.7;
+  both + swap pacing (new default, ab_final) 124.9 fps, 1% low 103.6, p50 8.07 ms. User settings (4K, Scale 3)
+  about 48 -> 75 fps (boot724/725, frames per second of wall time).
+- Now DEFAULT: (1) CpFenceMode() = 2 (frame_queue.h): the command processor writes fences at parse time, the
+  title no longer waits ~210x per frame for the renderer. SCDA_CP_FENCES=0 = old. (2) Late query counts
+  (fence_trace.cpp LateQueryWait): the blocking query wait polls once, then answers with the newest REAL host
+  count for the query object's block. SCDA_LATE_QUERIES=0 = old. SCDA_TRACE_LATE=1 logs the split.
+- Finding: a query object reissues into the SAME 64-byte block every frame, so a host count that lands after
+  the next begin is an "older generation" and never reaches the block. The old SCDA_LATE_QUERIES experiment
+  therefore kept its first count for ever ("last count kept" 100%). Fix: RecordOcclusionCount /
+  LatestOcclusionCount (frame_queue.h), a host-side table per block written in PollQueries; ~7% of answers are
+  "visible", so counts are real. No goggle glow (the FAKE_OCCLUSION bug) in boot725 frames 6000-9000.
+- Finding: without fence waits the title outran the renderer: 835 of 4200 frames dropped unshown (boot721).
+  Fix: VdSwap waits (max 100 ms) until the renderer took every finished frame (FrameQueue::WaitForRenderer;
+  SCDA_NO_SWAP_PACE=1 = off). Dropped 835 -> 2.
+- Checked: unit tests pass; m1 frames 3000-9000 match the old mode apart from animation timing; S_AIR, S_BLO,
+  S_DET (boot726-728) reach frame 6000, 0 fatals, frames look right. NOT checked: the other 9 maps, split
+  screen, vsync on, the user's own play session. Known trade: occlusion answers are 1-2 frames late (objects
+  that turn into view may show a frame late).
+
 ## 2026-12-18: SPLIT SCREEN (two seats; two keyboards + mice) - NOT RELEASED, NOT PUSHED
 User request: a player wants two keyboards for split screen; "detect which pad goes to what player".
 - Before: XamInput* answered user 0 only -> the co-op LOCAL LOBBY waited for player 2 for ever.

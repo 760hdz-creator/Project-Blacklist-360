@@ -3,6 +3,9 @@
 // top callers every 10 s; the same for the blocking occlusion-result wait sub_832B0AD8. Speed investigation:
 // the main thread spends ~40% of its time in BlockOnFence in mission 1.
 #include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <windows.h>
 #include <chrono>
 #include <cstdlib>
 #include <mutex>
@@ -48,21 +51,36 @@ PPC_FUNC(sub_82536EC8) { Timed<0>("blockfence", ctx, base, __imp__sub_82536EC8);
 // Blocking occlusion result wait (GetData loop: sub_832344C8(device r3, query r4, &out, 4, 1) until it stops
 // returning 1 = not ready; result u32 or -1), called by sub_832B1DE8 / sub_832B1EA0, which store the result
 // per owner object (r27; type at record r31+4: 1 -> owner+1020, 2 -> owner+56, 4 -> a flag).
-// SCDA_LATE_QUERIES=1 (experiment): poll once; when the result is not ready, return the owner's last result
-// (a frame late, like PC D3D) instead of spinning until the renderer and the host GPU catch up. An owner
-// with no earlier result still waits.
+// Late query results (default; SCDA_LATE_QUERIES=0: wait as the console does): poll once; when the result
+// is not ready, answer with the newest count the host GPU has finished for this query object's block (a frame
+// or two late, like PC D3D) instead of spinning until the renderer and the host GPU catch up. The query
+// object reissues into the same block every frame, so that count is kept on the host
+// (LatestOcclusionCount, frame_queue.h). A query with no count yet still waits.
+// D3D query object (GetData sub_82548FD8): +4 type (9 = occlusion), +24 the fence that must pass first,
+// +28 the sample-count block addresses (GPU words), +148 how many.
 extern "C" PPC_FUNC(__imp__sub_832344C8);
+#include <gpu/frame_queue.h>
+#include <gpu_state.h>
 
 static void LateQueryWait(PPCContext& ctx, uint8_t* base)
 {
-    static const bool late = getenv("SCDA_LATE_QUERIES") != nullptr;
+    static const bool late = !getenv("SCDA_LATE_QUERIES") || atoi(getenv("SCDA_LATE_QUERIES")) != 0;
     const uint32_t lr = uint32_t(ctx.lr);
     if (!late || (lr != 0x832B1E4C && lr != 0x832B1F48))
         return Timed<1>("querywait", ctx, base, __imp__sub_832B0AD8);
-    const uint64_t key = uint64_t(ctx.r27.u32) << 32 | GuestLoad32(ctx.r31.u32 + 4);
-    static std::mutex m;
-    static std::unordered_map<uint64_t, uint32_t> last;
     const PPCRegister r1 = ctx.r1, r3 = ctx.r3, r4 = ctx.r4;
+    const uint32_t query = r4.u32;
+    // SCDA_TRACE_LATE=1: every 10 s, how the waits were answered.
+    static const bool trace = getenv("SCDA_TRACE_LATE") != nullptr;
+    static std::atomic<uint32_t> nReady, nLate, nWaited, nVisible;
+    static std::atomic<ULONGLONG> lastLog{ GetTickCount64() };
+    if (trace && GetTickCount64() - lastLog > 10000)
+    {
+        lastLog = GetTickCount64();
+        RuntimeLog("[late] ready %u, late count %u (%u of them visible), waited %u\n", nReady.exchange(0), nLate.exchange(0),
+            nVisible.exchange(0), nWaited.exchange(0));
+    }
+    // GetData(device, query, &out, 4, flush), out on the guest stack.
     ctx.r1.u64 = r1.u32 - 128;
     const uint32_t out = ctx.r1.u32 + 80;
     GuestStore32(out, 0xFFFFFFFF);
@@ -74,24 +92,23 @@ static void LateQueryWait(PPCContext& ctx, uint8_t* base)
     ctx.r1 = r1;
     if (status != 1)
     {
-        std::lock_guard lock(m);
-        last[key] = value;
+        nReady++;
         ctx.r3.u64 = value;
         return;
     }
+    uint32_t samples;
+    if (GuestLoad32(query + 4) == 9 && GuestLoad32(query + 148) == 1 &&
+        LatestOcclusionCount(GuestPhysical(GuestLoad32(query + 28)), samples))
     {
-        std::lock_guard lock(m);
-        if (auto it = last.find(key); it != last.end())
-        {
-            ctx.r3.u64 = it->second;
-            return;
-        }
+        nLate++;
+        nVisible += samples != 0;
+        ctx.r3.u64 = samples;
+        return;
     }
+    nWaited++;
     ctx.r3 = r3;
     ctx.r4 = r4;
     __imp__sub_832B0AD8(ctx, base);
-    std::lock_guard lock(m);
-    last[key] = ctx.r3.u32;
 }
 
 PPC_FUNC(sub_832B0AD8) { LateQueryWait(ctx, base); }

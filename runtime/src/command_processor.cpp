@@ -502,9 +502,8 @@ static bool ExecutePacket(uint32_t h, const Pm4Payload& p, int depth, CpStats& s
         // done. Written here at parse time (a GPU infinitely ahead) the Okhotsk precache read a
         // query behind a passed fence, retried, and crashed on a null shader set.
         const uint32_t value = (p(0) & 0x80000000u) ? Gpu().swapCounter.load() : p(2);
-        // SCDA_CP_FENCES=1: write fences here at parse time and never hand over partial frames
-        // (the pre-occlusion-fix behaviour; A/B for partial-frame side effects).
-        static const bool cpFences = getenv("SCDA_CP_FENCES") != nullptr; // =2: fences only, partial frames kept
+        // Written here at parse time by default (CpFenceMode, frame_queue.h); SCDA_CP_FENCES=0: by the renderer.
+        const bool cpFences = CpFenceMode() != 0; // frame_queue.h
         // SCDA_TRACE_FENCE=1: log each fence address once (with its first value).
         static const bool traceFence = getenv("SCDA_TRACE_FENCE") != nullptr;
         if (traceFence)

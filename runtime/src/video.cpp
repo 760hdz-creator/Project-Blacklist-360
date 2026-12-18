@@ -3,6 +3,8 @@
 #include <cstdlib>
 #include <windows.h>
 #include <cstring>
+#include <chrono>
+#include <gpu/frame_queue.h>
 #include <gpu_state.h>
 #include <input.h>
 #include <runtime.h>
@@ -143,6 +145,10 @@ SCDA_IMPORT(VdSwap)
     QueryPerformanceCounter(&waitStart);
     for (int i = 0; i < 100 && Gpu().swapsSubmitted.load() > Gpu().swapsSeen.load() + 2; i++)
         Sleep(1);
+    // And at most one finished frame ahead of the renderer (frame_queue.h). SCDA_NO_SWAP_PACE=1: off.
+    static const bool noPace = getenv("SCDA_NO_SWAP_PACE") != nullptr;
+    if (CpFenceMode() != 0 && !noPace)
+        Frames().WaitForRenderer(std::chrono::milliseconds(100));
     QueryPerformanceCounter(&swapTime);
     Gpu().swapsSubmitted++;
     GuestStore32(buffer, 0xC0000000u | (62u << 16) | (0x10u << 8)); // type 3 NOP, 63 payload dwords

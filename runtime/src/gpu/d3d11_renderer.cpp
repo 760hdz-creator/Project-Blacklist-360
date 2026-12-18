@@ -4560,6 +4560,7 @@ void D3D11Renderer::PollQueries()
             return false;
         static const bool allVisible = getenv("SCDA_QUERY_ALL_VISIBLE") != nullptr; // A/B: every query fully visible
         const uint32_t guest = lost || allVisible || g_debugQueriesVisible ? kOcclusionFallbackSamples : uint32_t(std::min<UINT64>(samples / std::max(p.samplesPerPixel, 1u), 0x7FFFFFFF));
+        RecordOcclusionCount(p.address, p.generation, guest); // the title's late query wait reads it (fence_trace.cpp)
         const bool written = Frames().VisibleWrite([&] { return WriteOcclusionResult(p.address, p.generation, guest); });
         Frames().QueryAnswered();
         if (trace)

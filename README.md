@@ -251,6 +251,11 @@ default. QUIT GAME in the pause menu closes the game.
 <details>
 <summary><b>2026-12-18</b> (click to expand)</summary>
 
+- **About twice as fast.** Mission 1 (Benghazi market), frame cap off: Scale 1 went from 58 to 125 fps (1% low
+  47 to 104), and 4K at Scale 3 from about 48 to 75. The game waited for the graphics card about 210 times in
+  every frame; now it goes on and reads the visibility test results one or two frames later, as PC games do.
+  Checked on four missions; pictures match the old mode. `SCDA_CP_FENCES=0` and `SCDA_LATE_QUERIES=0` bring
+  the old behaviour back.
 - **Split-screen co-op works, with two controllers or two keyboards and mice.** The runtime gave the game one
   player only, so the co-op lobby waited for a second player for ever. It now feeds two: each device takes a
   seat the first time it is used. Keyboards and mice are read per device (Windows Raw Input), so two of each

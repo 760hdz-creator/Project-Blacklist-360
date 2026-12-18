@@ -40,6 +40,27 @@ inline uint32_t BumpOcclusionGeneration(uint32_t address)
     std::lock_guard lock(OcclusionMutex());
     return ++OcclusionGenerations()[address & ~0x3Fu];
 }
+// The newest real host count per 64-byte block, kept on the host: this title's query objects reuse their own
+// block every frame, so a count that lands after the next begin cannot be written to the block (older
+// generation) and would be lost. The title's blocking query wait reads it instead (fence_trace.cpp).
+struct OcclusionCount { uint32_t generation = 0, samples = 0; };
+inline std::unordered_map<uint32_t, OcclusionCount>& OcclusionCounts() { static std::unordered_map<uint32_t, OcclusionCount> m; return m; }
+inline void RecordOcclusionCount(uint32_t address, uint32_t generation, uint32_t samples)
+{
+    std::lock_guard lock(OcclusionMutex());
+    OcclusionCount& c = OcclusionCounts()[address & ~0x3Fu];
+    if (generation >= c.generation)
+        c = { generation, samples };
+}
+inline bool LatestOcclusionCount(uint32_t address, uint32_t& samples)
+{
+    std::lock_guard lock(OcclusionMutex());
+    auto it = OcclusionCounts().find(address & ~0x3Fu);
+    if (it == OcclusionCounts().end())
+        return false;
+    samples = it->second.samples;
+    return true;
+}
 // Writes samples as the block's result; false (nothing written) when a newer query owns the block.
 inline bool WriteOcclusionResult(uint32_t address, uint32_t generation, uint32_t samples)
 {
@@ -54,6 +75,21 @@ inline bool WriteOcclusionResult(uint32_t address, uint32_t generation, uint32_t
     GuestStore32(address + 16, le); // ZPass_A
     return true;
 }
+
+// SCDA_CP_FENCES: who writes GPU fences (EVENT_WRITE_SHD).
+// 2 (default): the command processor, when it parses them, so the title never waits for the renderer to
+//    reach a fence (~210 fence waits per frame in Blacklist: CPU and GPU time added up); the open frame is
+//    still handed over as a partial frame when the title waits on a query with no earlier result. Query
+//    counts then arrive after their fence: the title's blocking query wait answers with the owner's last
+//    count (fence_trace.cpp, SCDA_LATE_QUERIES).
+// 0: the renderer, when it reaches them and the earlier host queries have answered (old default).
+// 1: the command processor, and no partial frames (experiment).
+inline int& CpFenceModeRef()
+{
+    static int mode = getenv("SCDA_CP_FENCES") ? atoi(getenv("SCDA_CP_FENCES")) : 2;
+    return mode;
+}
+inline int CpFenceMode() { return CpFenceModeRef(); }
 
 struct FrameStats
 {
@@ -278,7 +314,7 @@ public:
     // the open frame writes); false when it holds nothing.
     bool FlushOpenNow()
     {
-        static const bool cpFences = getenv("SCDA_CP_FENCES") && atoi(getenv("SCDA_CP_FENCES")) != 2;
+        const bool cpFences = CpFenceMode() == 1;
         if (cpFences)
             return false;
         std::lock_guard lock(m_mutex);
@@ -297,7 +333,7 @@ public:
     // follows as the next Frame with the same number (its stats count the partial's draws too).
     bool FlushOpenIfWaiting()
     {
-        static const bool cpFences = getenv("SCDA_CP_FENCES") && atoi(getenv("SCDA_CP_FENCES")) != 2;
+        const bool cpFences = CpFenceMode() == 1;
         if (cpFences)
             return false;
         std::lock_guard lock(m_mutex);
@@ -392,7 +428,23 @@ public:
             return false;
         out = std::move(m_done.front());
         m_done.pop_front();
+        m_frameTaken.notify_all();
         return true;
+    }
+    // Swap pacing (VdSwap) when the title does not wait on fences (CpFenceMode): returns once the renderer has
+    // taken every finished guest frame, or after timeout. The title then runs at most one frame ahead of the
+    // renderer (one being rendered, one being built); unpaced it ran far ahead on a slow GPU and whole frames
+    // were dropped unshown.
+    void WaitForRenderer(std::chrono::milliseconds timeout)
+    {
+        std::unique_lock lock(m_mutex);
+        m_frameTaken.wait_for(lock, timeout, [&]
+        {
+            for (const Frame& f : m_done)
+                if (!f.partial)
+                    return false;
+            return true;
+        });
     }
     // Frames closed so far: the next frame's FrameStats::frame (SCDA_DUMP_FRAME / SCDA_AUTOPRESS clock).
     uint64_t FramesEnded() const
@@ -522,6 +574,7 @@ private:
 
     mutable std::mutex m_mutex;
     std::condition_variable m_frameReady; // m_done got a Frame (WaitForFrame)
+    std::condition_variable m_frameTaken; // the renderer took a Frame (WaitForRenderer)
     size_t m_max;
     Frame m_open;
     struct Latest
