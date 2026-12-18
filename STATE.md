@@ -5,7 +5,7 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## 2026-12-18: SPEED x2 (parse-time fences + late occlusion counts) - NOT RELEASED, NOT PUSHED
+## 2026-12-18: SPEED x2 (parse-time fences + late occlusion counts) - RELEASED v0.1.3 2026-12-18
 Bench: `sh scratch/perf_ab.sh NAME [ENV=VALUE...]` (m1 market, Scale 1, cap off, 60 s after 150 s, Tracy).
 - Results (out/perf/ab_*.txt): old default 57.6 fps (1% low 46.8); SCDA_LATE_QUERIES=1 alone 62.1;
   SCDA_CP_FENCES=2 alone 46.3 (worse: every query wait then hands over a partial frame); both 117.7;
@@ -23,12 +23,14 @@ Bench: `sh scratch/perf_ab.sh NAME [ENV=VALUE...]` (m1 market, Scale 1, cap off,
 - Finding: without fence waits the title outran the renderer: 835 of 4200 frames dropped unshown (boot721).
   Fix: VdSwap waits (max 100 ms) until the renderer took every finished frame (FrameQueue::WaitForRenderer;
   SCDA_NO_SWAP_PACE=1 = off). Dropped 835 -> 2.
+- Frame caps hold (boot7430/7460): default 30 fps, FrameRate=60 gives 60.0. Release builds: configure
+  -DBL_TRACY=OFF first (the dev cache has it ON; build_release.bat does not change it).
 - Checked: unit tests pass; m1 frames 3000-9000 match the old mode apart from animation timing; S_AIR, S_BLO,
   S_DET (boot726-728) reach frame 6000, 0 fatals, frames look right. boot729-739 (S_AFB S_CHE S_CON S_FRE S_FUE S_NOU S_PAL S_QOD: 0 fatals, frames right, goggle glow correct; S_AFB and the D_Amman/D_Kigali/D_Yacht saves only show the Andersen briefing video with route_m1, at ~238 fps where it was 60). NOT checked: S_KOB, S_BAD (no saves), co-op maps in play, split
   screen, vsync on, the user's own play session. Known trade: occlusion answers are 1-2 frames late (objects
   that turn into view may show a frame late).
 
-## 2026-12-18: SPLIT SCREEN (two seats; two keyboards + mice) - NOT RELEASED, NOT PUSHED
+## 2026-12-18: SPLIT SCREEN (two seats; two keyboards + mice) - RELEASED v0.1.3 2026-12-18
 User request: a player wants two keyboards for split screen; "detect which pad goes to what player".
 - Before: XamInput* answered user 0 only -> the co-op LOCAL LOBBY waited for player 2 for ever.
 - players.h/.cpp PlayerSeats (kPlayers 2): a device takes a seat on first use. Shared keyboard (default): all
