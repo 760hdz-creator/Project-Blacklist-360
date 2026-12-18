@@ -1,6 +1,9 @@
-// Host controller behind guest pad 0 (pad.h): XInput pad 0, else the first SDL3 gamepad.
+// Host controllers (pad.h): XInput pads 0-3, then the SDL3 gamepads XInput does not show.
 #include <algorithm>
+#include <cstring>
 #include <mutex>
+#include <vector>
+#include <input.h>
 #include <pad.h>
 #include <runtime.h>
 #include <settings.h>
@@ -10,11 +13,20 @@
 
 namespace {
 std::mutex g_mutex;
-uint16_t g_low, g_high; // last vibration the title set
 constexpr uint32_t kRumbleMs = 0xFFFF; // SDL's longest rumble (SDL_MAX_RUMBLE_DURATION_MS, internal)
+// XInputGetState on an empty slot is slow (it looks for a new device): empty slots are asked once a second.
+constexpr ULONGLONG kProbeMs = 1000;
+ULONGLONG g_nextProbe[XUSER_MAX_COUNT];
 #ifdef SCDA_HAVE_SDL3
-bool g_sdl;             // SDL gamepad subsystem up
-SDL_Gamepad* g_pad;     // open SDL gamepad, or null
+bool g_sdl; // SDL gamepad subsystem up
+struct SdlPad
+{
+    SDL_JoystickID id;
+    SDL_Gamepad* pad;
+    bool xinputBacked;
+    uint16_t low, high; // last vibration the title set
+};
+std::vector<SdlPad> g_pads; // open SDL gamepads, in the order they were found
 
 // SDL is started on the first poll. Its own thread handles device notifications; the game window
 // is not an SDL window, so the pads keep reporting while it is in the background (as XInput does).
@@ -26,7 +38,7 @@ void SdlInit()
     tried = true;
     // Scripted test runs (SCDA_AUTOPRESS) press buttons themselves: no SDL, so a test run never opens
     // the host's HID devices (a faulty virtual-joystick driver, vjoy.sys 2.1.9, bugchecked the PC twice).
-    if (getenv("SCDA_AUTOPRESS"))
+    if (getenv("SCDA_AUTOPRESS") || getenv("SCDA_AUTOPRESS2"))
     {
         RuntimeLog("[input] SCDA_AUTOPRESS set: XInput only, SDL not started\n");
         return;
@@ -47,33 +59,44 @@ void SdlInit()
     RuntimeLog("[input] SDL %d.%d.%d gamepads\n", SDL_VERSIONNUM_MAJOR(v), SDL_VERSIONNUM_MINOR(v), SDL_VERSIONNUM_MICRO(v));
 }
 
-// Polls SDL (devices and state) and keeps the first gamepad open. Caller holds g_mutex.
-SDL_Gamepad* SdlPad()
+// Polls SDL (devices and state): closes the pads that left, opens the new ones. Caller holds g_mutex.
+void SdlPoll()
 {
     SdlInit();
     if (!g_sdl)
-        return nullptr;
+        return;
     SDL_UpdateGamepads();
     SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST); // nothing reads SDL's queue
-    if (g_pad && !SDL_GamepadConnected(g_pad))
+    for (size_t i = 0; i < g_pads.size();)
     {
-        RuntimeLog("[input] SDL gamepad disconnected\n");
-        SDL_CloseGamepad(g_pad);
-        g_pad = nullptr;
-    }
-    if (!g_pad)
-    {
-        int count = 0;
-        SDL_JoystickID* ids = SDL_GetGamepads(&count);
-        if (ids && count > 0 && (g_pad = SDL_OpenGamepad(ids[0])) != nullptr)
+        if (SDL_GamepadConnected(g_pads[i].pad))
         {
-            const char* name = SDL_GetGamepadName(g_pad);
-            RuntimeLog("[input] SDL gamepad: %s type %d\n", name ? name : "?", int(SDL_GetGamepadType(g_pad)));
-            SDL_RumbleGamepad(g_pad, g_low, g_high, kRumbleMs);
+            i++;
+            continue;
         }
-        SDL_free(ids);
+        RuntimeLog("[input] SDL gamepad %u disconnected\n", unsigned(g_pads[i].id));
+        SDL_CloseGamepad(g_pads[i].pad);
+        g_pads.erase(g_pads.begin() + i);
     }
-    return g_pad;
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids && i < count; i++)
+    {
+        if (std::any_of(g_pads.begin(), g_pads.end(), [&](const SdlPad& p) { return p.id == ids[i]; }))
+            continue;
+        SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]);
+        if (!pad)
+            continue;
+        const char* name = SDL_GetGamepadName(pad);
+        const char* path = SDL_GetGamepadPath(pad);
+        const SDL_GamepadType type = SDL_GetGamepadType(pad);
+        const bool backed = type == SDL_GAMEPAD_TYPE_XBOX360 || type == SDL_GAMEPAD_TYPE_XBOXONE ||
+            (path && (strstr(path, "IG_") || strstr(path, "ig_") || strncmp(path, "XInput", 6) == 0));
+        RuntimeLog("[input] SDL gamepad %u: %s type %d%s\n", unsigned(ids[i]), name ? name : "?", int(type),
+            backed ? " (XInput device)" : "");
+        g_pads.push_back({ ids[i], pad, backed, 0, 0 });
+    }
+    SDL_free(ids);
 }
 #endif
 } // namespace
@@ -107,56 +130,110 @@ XINPUT_GAMEPAD PadFromSdl(const bool* buttons, const int16_t* axes)
 }
 #endif
 
-bool PadGetState(XINPUT_GAMEPAD& g, PadKind* kind)
+void PadSkipXInputDuplicates(const bool* xinputBacked, int count, int xinputConnected, bool* skip)
 {
-    g = XINPUT_GAMEPAD{};
-    if (kind)
-        *kind = PadKind::None;
-    XINPUT_STATE x{};
-    if (XInputGetState(0, &x) == ERROR_SUCCESS)
+    for (int i = 0; i < count; i++)
     {
-        g = x.Gamepad;
-        if (kind)
-            *kind = PadKind::Xbox;
-        return true;
+        skip[i] = xinputBacked[i] && xinputConnected > 0;
+        xinputConnected -= skip[i];
+    }
+}
+
+bool PadActive(const XINPUT_GAMEPAD& g)
+{
+    return g.wButtons || g.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD || g.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD ||
+        !StickIdle(g.sThumbLX, g.sThumbLY, XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) ||
+        !StickIdle(g.sThumbRX, g.sThumbRY, XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE);
+}
+
+int PadList(PadState out[kMaxPads])
+{
+    std::lock_guard lock(g_mutex);
+    int n = 0, xinput = 0;
+    const ULONGLONG now = GetTickCount64();
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; i++)
+    {
+        if (now < g_nextProbe[i])
+            continue;
+        XINPUT_STATE x{};
+        if (XInputGetState(i, &x) != ERROR_SUCCESS)
+        {
+            g_nextProbe[i] = now + kProbeMs;
+            continue;
+        }
+        out[n++] = { i, x.Gamepad, PadKind::Xbox, false };
+        xinput++;
     }
 #ifdef SCDA_HAVE_SDL3
-    std::lock_guard lock(g_mutex);
-    if (SDL_Gamepad* pad = SdlPad())
+    SdlPoll();
+    bool backed[64], skip[64];
+    const int count = int(std::min<size_t>(g_pads.size(), 64));
+    for (int i = 0; i < count; i++)
+        backed[i] = g_pads[i].xinputBacked;
+    PadSkipXInputDuplicates(backed, count, xinput, skip);
+    for (int p = 0; p < count && n < kMaxPads; p++)
     {
+        if (skip[p])
+            continue;
+        SDL_Gamepad* pad = g_pads[p].pad;
         bool buttons[SDL_GAMEPAD_BUTTON_COUNT];
         int16_t axes[SDL_GAMEPAD_AXIS_COUNT];
         for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
             buttons[i] = SDL_GetGamepadButton(pad, SDL_GamepadButton(i));
         for (int i = 0; i < SDL_GAMEPAD_AXIS_COUNT; i++)
             axes[i] = SDL_GetGamepadAxis(pad, SDL_GamepadAxis(i));
-        g = PadFromSdl(buttons, axes);
-        if (kind)
-        {
-            const SDL_GamepadType type = SDL_GetGamepadType(pad);
-            *kind = type == SDL_GAMEPAD_TYPE_PS4 ? PadKind::PS4 : type == SDL_GAMEPAD_TYPE_PS5 ? PadKind::PS5 : PadKind::Xbox;
-        }
-        return true;
+        const SDL_GamepadType type = SDL_GetGamepadType(pad);
+        out[n++] = { kSdlPadBase + g_pads[p].id, PadFromSdl(buttons, axes),
+            type == SDL_GAMEPAD_TYPE_PS4 ? PadKind::PS4 : type == SDL_GAMEPAD_TYPE_PS5 ? PadKind::PS5 : PadKind::Xbox, true };
     }
 #endif
-    return false;
+    return n;
 }
 
-void PadSetVibration(uint16_t low, uint16_t high)
+std::string PadName(uint64_t id)
 {
-    XINPUT_VIBRATION v{ low, high };
-    XInputSetState(0, &v);
-    std::lock_guard lock(g_mutex);
-    g_low = low;
-    g_high = high;
+    if (id < kSdlPadBase)
+        return "Xbox controller " + std::to_string(id + 1);
 #ifdef SCDA_HAVE_SDL3
-    if (g_pad)
+    std::lock_guard lock(g_mutex);
+    for (auto& p : g_pads)
+        if (kSdlPadBase + p.id == id)
+            if (const char* name = SDL_GetGamepadName(p.pad))
+                return name;
+#endif
+    return "Controller";
+}
+
+bool PadGetState(XINPUT_GAMEPAD& g, PadKind* kind)
+{
+    PadState pads[kMaxPads];
+    const bool any = PadList(pads) > 0;
+    g = any ? pads[0].g : XINPUT_GAMEPAD{};
+    if (kind)
+        *kind = any ? pads[0].kind : PadKind::None;
+    return any;
+}
+
+void PadSetVibration(uint64_t id, uint16_t low, uint16_t high)
+{
+    if (id < kSdlPadBase)
+    {
+        XINPUT_VIBRATION v{ low, high };
+        XInputSetState(DWORD(id), &v);
+        return;
+    }
+#ifdef SCDA_HAVE_SDL3
+    std::lock_guard lock(g_mutex);
+    for (auto& p : g_pads)
+    {
+        if (kSdlPadBase + p.id != id)
+            continue;
+        p.low = low, p.high = high;
         // Not 0 ("until changed"): that also stops SDL resending it, and a DualShock 4 drops rumble
         // after ~5 s. Repeated calls with the same speeds only extend it.
-    {
         // Logged once each way, so a player's blacklist.log shows whether the pad took the rumble.
         static bool loggedOk, loggedFail;
-        const bool ok = SDL_RumbleGamepad(g_pad, low, high, kRumbleMs);
+        const bool ok = SDL_RumbleGamepad(p.pad, low, high, kRumbleMs);
         if ((low || high) && !(ok ? loggedOk : loggedFail))
         {
             (ok ? loggedOk : loggedFail) = true;

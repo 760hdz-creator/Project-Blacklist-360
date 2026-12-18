@@ -939,10 +939,12 @@ void DrawControlsPanel()
                  { { "0.5", "0.5" }, { "1 (default)", "1" }, { "1.5", "1.5" }, { "2", "2" }, { "3", "3" } });
     SettingCombo("Button prompts", "Auto follows the controller in use.", "Input", "ButtonPrompts", "Auto",
                  { { "Auto", "Auto" }, { "Xbox", "Xbox" }, { "PlayStation", "PlayStation" }, { "Keyboard", "Keyboard" } });
-    SettingCombo("PlayStation / Switch pads", "Native support through SDL (when no Xbox pad is connected).", "Input", "PlayStationNative", "1",
+    SettingCombo("PlayStation / Switch pads", "Native support through SDL.", "Input", "PlayStationNative", "1",
                  { { "On", "1" }, { "Off", "0" } });
     SettingCombo("Linear stick turning", "On: the camera turns in proportion to the right stick, without the console's slow start.",
                  "Input", "StickLinear", "0", { { "Off (console)", "0" }, { "On", "1" } });
+    SettingCombo("Split screen keyboards", "Shared: keyboard and mouse are player 1's, a second controller is player 2. Own player: each keyboard (and its mouse) is a player, like a controller.",
+                 "Input", "SplitKeyboards", "0", { { "Shared with player 1", "0" }, { "Each keyboard is its own player", "1" } });
 }
 
 void DrawUpdatePanel()

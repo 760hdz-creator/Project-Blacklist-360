@@ -5,6 +5,32 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-18: SPLIT SCREEN (two seats; two keyboards + mice) - NOT RELEASED, NOT PUSHED
+User request: a player wants two keyboards for split screen; "detect which pad goes to what player".
+- Before: XamInput* answered user 0 only -> the co-op LOCAL LOBBY waited for player 2 for ever.
+- players.h/.cpp PlayerSeats (kPlayers 2): a device takes a seat on first use. Shared keyboard (default): all
+  keyboards + mice = player 1 with the first pad used, second pad used = player 2. [Input] SplitKeyboards=1
+  (F1 > Controls > Split screen, launcher INPUT & CONTROLS): each keyboard is a player like a pad; a mouse joins
+  the keyboard player without a mouse who pressed a key last (click, wheel or 300 counts). Reset / Swap buttons.
+- pad.cpp: PadList = XInput 0-3 (empty slots probed once a second) + SDL pads XInput does not show
+  (PadSkipXInputDuplicates). An SDL pad repeating an XInput pad (DS4Windows without hide) is not seated
+  (PadMirrors, 60 ms). PadGetState = first pad (F1 menu nav). Vibration goes to the seat's pad.
+- host_window.cpp: Raw Input for keyboard AND mouse always registered (no RIDEV_NOLEGACY); InputRawKey /
+  InputRawMouse per hDevice. F1 menu swallows WM_INPUT -> InputRawClear when it opens and on WM_KILLFOCUS.
+- Player 2's seat opens only after ProfileSignedIn() (the title plays as the profile of the pad that pressed
+  START; that must be seat 0).
+- Game facts: user 1 polled at the title (frames ~518-853) and from the co-op lobby on. Lobby join = A on
+  pad 1, joins as "GUEST": NO sign-in asked (XamShowSigninUI not called; SignInPlayer2 + "Player 2" profile are
+  there for sub_8271E818's sign-in path but never ran). Player 2 profile settings are not stored.
+- TEST ROUTE (5 min to the lobby, ~8 min in mission): scratch/route_coop11.txt from m1_start: abort mission ->
+  Paladin, 4400:A SMI, RB x2 = filter 4E MISSIONS, 5100:LX=1:36 = cursor on SMUGGLERS COMPOUND (coop only),
+  A, A (tutorial box), A START BRIEFING, A A skip, 6200:A LAUNCH, 6400:A SPLIT-SCREEN, lobby; 7000:UP 7100:A
+  = LAUNCH MISSION (a further A stops the countdown). Player 2: SCDA_AUTOPRESS2="6700:A,9500:LY=1:20000".
+  boot712: D_Kargil loads, vertical split at frame 10000, Briggs walks with player 2's stick (out/shots712).
+  Lobby frames run fast (~25000 frames in 365 s).
+- NOT TESTED: real second keyboard / mouse (Raw Input path), real two pads, DS4 mirror. Launcher ui.cpp
+  change not compiled (tools/launcher/build.bat). Prompts and linear aim follow player 1 only.
+
 ## 2026-12-07 ~11 PM: TESTER REPORT on v0.1.1 (log: G:\Project Delta\project-blacklist-360-report-189457-blacklist.log)
 Report: tri-rotor parts very dark; "4th mission: the initial screen burned into the tri-rotor camera, hard to
 progress"; audio stutter in cutscenes; shader issues in cutscenes. 4 h log (HUB -> S_CON -> S_NOU), no crash.

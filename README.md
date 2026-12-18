@@ -76,6 +76,8 @@ What works:
   a hard 512 MB limit (the Xbox 360's total).
 - **Audio** plays in videos, cutscenes and gameplay (the video sound and the game sound are mixed together).
 - **Keyboard and mouse** use the PC version's key layout by default, and mouse look works in game.
+- **Split-screen co-op** starts and plays: the second player joins in the game's own lobby with a second
+  controller or a second keyboard and mouse (tested with a scripted second player, see PC features).
 - **DLC, Uplay rewards and Alpha gear** are unlocked from the start (their online services are gone).
 
 Not done yet:
@@ -217,6 +219,14 @@ default. QUIT GAME in the pause menu closes the game.
   Linear stick turning (off by default) does the same for controllers: no slow start when you push the right
   stick. Every action can be rebound to a key or mouse button, and controller buttons can be swapped or
   turned off.
+- **Split-screen co-op, any mix of devices:** pick a 4E co-op mission on the SMI, choose SPLIT-SCREEN, and the
+  second player presses A (keyboard: Enter or E) in the lobby. Controllers need no setup: the first one used
+  is player 1, the second one used is player 2 (Xbox, PlayStation and Switch pads can be mixed). For
+  keyboards, turn on F1 > Controls > Split screen > "Each keyboard is its own player": then every keyboard is
+  a player like a controller, so two keyboards and two mice work, and so does keyboard against controller.
+  The first device used is player 1, the next is player 2, and a mouse joins the keyboard that was pressed
+  last. The same panel shows who has which device, and has Reset and Swap buttons. Both keyboards use the
+  same key bindings. Button prompts follow player 1's device.
 - **Add to Steam:** one button (on the launcher's front screen, or F1 > Update) adds the game to your Steam
   library for Big Picture and Steam Input. Steam closes and reopens if it is running.
 - **Controller in the launcher:** any controller (Xbox, PlayStation, Switch) moves through the launcher; A /
@@ -237,6 +247,20 @@ default. QUIT GAME in the pause menu closes the game.
 - **Sharp on scaled displays:** the game renders at the screen's real resolution (for example 4K at 150%).
 
 ## Progress log
+
+<details>
+<summary><b>2026-12-18</b> (click to expand)</summary>
+
+- **Split-screen co-op works, with two controllers or two keyboards and mice.** The runtime gave the game one
+  player only, so the co-op lobby waited for a second player for ever. It now feeds two: each device takes a
+  seat the first time it is used. Keyboards and mice are read per device (Windows Raw Input), so two of each
+  can play ("Each keyboard is its own player" in F1 > Controls, off by default). Checked with a scripted
+  second player: it joined the lobby of Smugglers Compound as GUEST, the mission loaded with the screen
+  split in two, and its stick walked Briggs while Sam stood still. Not yet tried with two real keyboards.
+- **Every connected controller is read**, not only the first Xbox pad: the one you pick up and press is the
+  one that plays. A DualShock that DS4Windows also shows as an Xbox pad still counts once.
+
+</details>
 
 <details>
 <summary><b>2026-12-06</b> (click to expand)</summary>
@@ -356,6 +380,7 @@ default. QUIT GAME in the pause menu closes the game.
   `wait:log:<text>` waits for a runtime log line, `wait:draws:<n>` for a frame with at least n draws, and
   `+<frames>:<button>` presses that many frames after the wait. `@<file>` reads the route from a file.
   Example: `850:A,wait:log:SC6:\sc6_save.sav,+600:A`.
+- `SCDA_AUTOPRESS2="..."`: the same for player 2's controller (split screen), connected while it is set.
 - `SCDA_TRACE_FRAME=<n>`: log every draw and copy of one frame.
 - `SCDA_PIXEL_WATCH=<frame>,<x>,<y>`: log every draw that changes one pixel (`SCDA_PIXEL_WATCH_DEPTH=1` adds depth).
 - `SCDA_MEMTRACK=1`: track engine heap allocations by category and caller; `tools/memtrack_report.py <log>`

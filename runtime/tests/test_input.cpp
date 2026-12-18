@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <input.h>
 #include <pad.h>
+#include <players.h>
 #ifdef SCDA_HAVE_SDL3
 #include <SDL3/SDL_gamepad.h>
 #endif
@@ -385,4 +386,119 @@ TEST(pad_remap)
     CHECK_EQ(g.bRightTrigger, uint8_t(255));
     CHECK_EQ(g.sThumbRX, int16_t(100));
     CHECK_EQ(g.sThumbLY, int16_t(-200));
+}
+
+// Shared keyboard: the keyboard is player 1's and never takes a seat; pads take one each in the order used.
+TEST(seats_shared_keyboard_two_pads)
+{
+    PlayerSeats seats;
+    CHECK_EQ(seats.Use(DeviceKind::Keyboard, 7, 1.0, false), -1);
+    CHECK_EQ(seats.Use(DeviceKind::Mouse, 9, 1.0, false), -1);
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 0x105, 2.0, false), 0);
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 0, 3.0, false), 1);
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 1, 4.0, false), -1); // a third pad: no seat
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 0x105, 5.0, false), 0);
+    // Player 1's pad is unplugged: the next pad used is player 1's.
+    seats.Remove(DeviceKind::Pad, 0x105);
+    CHECK_EQ(seats.Find(DeviceKind::Pad, 0), 1);
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 1, 6.0, false), 0);
+}
+
+// Split keyboards: every keyboard is a player like a pad; a mouse joins the keyboard pressed last.
+TEST(seats_split_two_keyboards_two_mice)
+{
+    PlayerSeats seats;
+    CHECK_EQ(seats.Use(DeviceKind::Mouse, 50, 0.5, true), -1); // no keyboard player yet
+    CHECK_EQ(seats.Use(DeviceKind::Keyboard, 10, 1.0, true), 0);
+    CHECK_EQ(seats.Use(DeviceKind::Keyboard, 20, 2.0, true), 1);
+    CHECK_EQ(seats.Use(DeviceKind::Keyboard, 30, 2.5, true), -1);
+    // Player 1 presses a key, then moves a mouse: it is player 1's. The other mouse is left for player 2.
+    CHECK_EQ(seats.Use(DeviceKind::Keyboard, 10, 3.0, true), 0);
+    CHECK_EQ(seats.Use(DeviceKind::Mouse, 50, 3.1, true), 0);
+    CHECK_EQ(seats.Use(DeviceKind::Mouse, 60, 3.2, true), 1);
+    CHECK_EQ(seats.Use(DeviceKind::Mouse, 70, 3.3, true), -1);
+    CHECK(seats[0].hasKeyboard && seats[0].keyboard == 10 && seats[0].hasMouse && seats[0].mouse == 50);
+    seats.Swap();
+    CHECK_EQ(seats.Find(DeviceKind::Keyboard, 10), 1);
+    CHECK_EQ(seats.Find(DeviceKind::Mouse, 60), 0);
+    seats.Reset();
+    CHECK(seats[0].Empty() && seats[1].Empty());
+}
+
+// Split keyboards: keyboard against pad, whichever is used first is player 1; a taken seat takes no second device.
+TEST(seats_split_keyboard_against_pad)
+{
+    PlayerSeats seats;
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 0, 1.0, true), 0);
+    CHECK_EQ(seats.Use(DeviceKind::Keyboard, 10, 2.0, true), 1);
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 1, 3.0, true), -1);
+    CHECK_EQ(seats.Use(DeviceKind::Mouse, 50, 4.0, true), 1);
+    seats.Remove(DeviceKind::Keyboard, 10); // its mouse leaves with it
+    CHECK(seats[1].Empty() && !seats[1].hasMouse);
+}
+
+// An Xbox pad is in XInput and in SDL: the SDL copy is left out, one per connected XInput pad.
+TEST(pad_skips_sdl_copies_of_xinput_pads)
+{
+    const bool backed[] = { false, true, true, false };
+    bool skip[4];
+    PadSkipXInputDuplicates(backed, 4, 1, skip);
+    CHECK(!skip[0] && skip[1] && !skip[2] && !skip[3]);
+    PadSkipXInputDuplicates(backed, 4, 0, skip);
+    CHECK(!skip[0] && !skip[1] && !skip[2] && !skip[3]);
+    PadSkipXInputDuplicates(backed, 4, 4, skip);
+    CHECK(!skip[0] && skip[1] && skip[2] && !skip[3]);
+}
+
+// DS4Windows without "hide": the DualShock and its virtual Xbox pad press the same things.
+TEST(pad_mirror_is_same_buttons_and_sticks)
+{
+    XINPUT_GAMEPAD a{}, b{};
+    CHECK(!PadMirrors(a, b)); // idle pads are not a mirror
+    a.wButtons = b.wButtons = XINPUT_GAMEPAD_A;
+    CHECK(PadMirrors(a, b));
+    b.wButtons = 0;
+    CHECK(!PadMirrors(a, b));
+    a.wButtons = 0;
+    a.sThumbLX = 30000, b.sThumbLX = 29000; // the virtual pad's values differ a little
+    CHECK(PadMirrors(a, b));
+    b.sThumbLX = 0;
+    CHECK(!PadMirrors(a, b));
+    XINPUT_GAMEPAD idle{}, active{};
+    active.bRightTrigger = 255;
+    CHECK(PadActive(active) && !PadActive(idle));
+}
+
+// Player 2's pad is not connected until a device takes the seat.
+TEST(player_2_not_connected_without_device)
+{
+    SeatsReset();
+    CHECK(SeatConnected(0));
+    CHECK(!SeatConnected(1));
+    CHECK(!SeatConnected(2));
+    CHECK(!SeatConnected(-1));
+}
+
+// Player 2's profile signs in only when the title asks (XamShowSigninUI) and player 2 has a device.
+TEST(player_2_profile_needs_a_device)
+{
+    SeatsReset();
+    if (UserSignedIn(1))
+        return; // SCDA_P2_SIGNED_IN set in this environment
+    CHECK(UserSignedIn(0) && !UserSignedIn(2));
+    CHECK(!SignInPlayer2());
+    CHECK_EQ(SignedInMask(), 1u);
+}
+
+// At the title screen only player 1's seat can be taken: a second pad pressing START must not become the profile.
+TEST(seats_only_player_1_before_profile)
+{
+    PlayerSeats seats;
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 0, 1.0, false, 1), 0);
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 1, 2.0, false, 1), -1);
+    CHECK_EQ(seats.Use(DeviceKind::Pad, 1, 3.0, false), 1);
+    PlayerSeats split;
+    CHECK_EQ(split.Use(DeviceKind::Keyboard, 10, 1.0, true, 1), 0);
+    CHECK_EQ(split.Use(DeviceKind::Keyboard, 20, 2.0, true, 1), -1);
+    CHECK_EQ(split.Use(DeviceKind::Mouse, 50, 2.5, true, 1), 0);
 }

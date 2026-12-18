@@ -70,6 +70,8 @@ InputSettings LoadInputSettings(const std::filesystem::path& ini)
             s.stickLinear = Truthy(value);
         else if (key == "playstationnative")
             s.sdlGamepads = Truthy(value);
+        else if (key == "splitkeyboards")
+            s.splitKeyboards = Truthy(value);
         else if (key == "buttonprompts")
             s.buttonPrompts = value;
         else if (key == "mousedpi")

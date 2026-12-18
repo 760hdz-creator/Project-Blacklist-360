@@ -82,6 +82,9 @@ struct InputSettings
     // deflections, no turn build-up from the console accel curves). Off = console feel.
     bool stickLinear = false;
     bool sdlGamepads = true;       // [Input] PlayStationNative: SDL3 gamepads (PlayStation, Switch) when no XInput pad
+    // [Input] SplitKeyboards: split screen with keyboards. Off: every keyboard and mouse is player 1's. On: each
+    // keyboard (with a mouse) is a player of its own, like a controller (players.h).
+    bool splitKeyboards = false;
     std::string buttonPrompts = "Auto"; // [Input] ButtonPrompts: Auto|Xbox|PlayStation|Keyboard (prompts.h)
 };
 
@@ -92,7 +95,7 @@ struct UpdateSettings
 };
 
 DisplaySettings LoadDisplaySettings(const std::filesystem::path& ini); // defaults if missing/invalid
-InputSettings LoadInputSettings(const std::filesystem::path& ini);     // [Input] MouseLook, MouseSensitivity, MouseDPI, MouseInvertY, MouseLinear, StickLinear, PlayStationNative, ButtonPrompts
+InputSettings LoadInputSettings(const std::filesystem::path& ini);     // [Input] MouseLook, MouseSensitivity, MouseDPI, MouseInvertY, MouseLinear, StickLinear, PlayStationNative, SplitKeyboards, ButtonPrompts
 UpdateSettings LoadUpdateSettings(const std::filesystem::path& ini);
 // [Audio] Volume=0..100 (percent, default 100): host master volume over the game's own mix (F1 Audio tab).
 uint32_t AudioVolumeSetting();

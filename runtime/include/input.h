@@ -1,5 +1,6 @@
-// Controller input for XamInput*: pad 0 (pad.h: XInput, else SDL3), else the keyboard while the game window has focus,
-// plus SCDA_AUTOPRESS scripted presses (unattended menu testing).
+// Controller input for XamInput*: guest pads 0 and 1 are the two player seats (players.h), each a host pad (pad.h)
+// and/or a keyboard and mouse while the game window has focus, plus SCDA_AUTOPRESS / SCDA_AUTOPRESS2 scripted
+// presses (unattended menu testing).
 #pragma once
 #include <windows.h>
 #include <xinput.h>
@@ -46,6 +47,28 @@ private:
     Sample samples_[256]{};
     unsigned head_ = 0, count_ = 0;
 };
+
+// Raw Input events of the game window (window thread). device: the keyboard's or mouse's handle (0: injected
+// input). vk: the virtual key, left/right for Shift, Ctrl and Alt. Split keyboards ([Input] SplitKeyboards):
+// each device feeds the player it is seated with; else the mouse motion is player 1's (MouseAccumulate).
+void InputRawKey(uint64_t device, int vk, bool down);
+// buttonFlags: RAWMOUSE usButtonFlags (RI_MOUSE_BUTTON_n_DOWN / _UP); wheel in notches.
+void InputRawMouse(uint64_t device, int dx, int dy, int wheel, uint16_t buttonFlags);
+void InputRawClear(); // the window lost focus: every key and mouse button is up
+// Guest pad `seat` has a device (player 1 always; player 2 once a device joined).
+bool SeatConnected(int seat);
+// Profiles: user 0 is the local profile; user 1 ("Player 2") signs in when the title shows the sign-in UI while
+// player 2 has a device. SignedInMask: bit per signed-in user (XN_SYS_SIGNINCHANGED's parameter).
+bool UserSignedIn(uint32_t user);
+uint32_t SignedInMask();
+bool SignInPlayer2(); // true when it signed in now
+// F1 > Controls > Split screen: what plays the seat ("Keyboard 1 + mouse 2", "PS4 Controller", or how to join),
+// forget every device's seat, trade players 1 and 2.
+std::string SeatDescription(int seat);
+void SeatsReset();
+void SeatsSwap();
+// b repeats a (same buttons, same sticks and triggers in use) while a is in use: one controller seen twice.
+bool PadMirrors(const XINPUT_GAMEPAD& a, const XINPUT_GAMEPAD& b);
 
 // The F1 menu is open: the title sees an idle pad (no pad, keyboard or mouse input reaches it).
 void SetInputBlocked(bool blocked);

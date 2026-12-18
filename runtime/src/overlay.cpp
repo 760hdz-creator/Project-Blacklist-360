@@ -461,6 +461,26 @@ void ControlsTab()
     Hint("On: with a controller the camera turns in proportion to the right stick and without the console's slow "
          "start. Off: the console feel.");
 
+    ImGui::SeparatorText("Split screen");
+    for (int seat = 0; seat < 2; seat++)
+        ImGui::Text("Player %d: %s", seat + 1, SeatDescription(seat).c_str());
+    bool split = in.splitKeyboards;
+    if (ImGui::Checkbox("Each keyboard is its own player", &split))
+    {
+        SaveSetting(ini, "Input", "SplitKeyboards", split ? "1" : "0"), InputSettingsChanged();
+        SeatsReset();
+    }
+    Hint("Off: the keyboard and mouse are player 1's, with the first controller used; a second controller is player 2. "
+         "On: every keyboard is a player like a controller (two keyboards and two mice, or keyboard against "
+         "controller). The first device used is player 1, the next player 2; a mouse joins the keyboard that was "
+         "pressed last.");
+    if (ImGui::Button("Reset players"))
+        SeatsReset();
+    ImGui::SameLine();
+    if (ImGui::Button("Swap players 1 and 2"))
+        SeatsSwap();
+    Hint("Reset: close this menu, then player 1 presses a key or button first.");
+
     ImGui::SeparatorText("Keyboard and mouse");
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("Click a key, then press the new key or mouse button (6 s). Right-click: clear.");

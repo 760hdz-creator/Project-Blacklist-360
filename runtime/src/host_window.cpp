@@ -130,13 +130,40 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         RAWINPUT raw;
         UINT size = sizeof(raw);
-        if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) != UINT(-1) &&
-            raw.header.dwType == RIM_TYPEMOUSE && !(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE))
-            MouseAccumulate(raw.data.mouse.lLastX, raw.data.mouse.lLastY, 0);
+        if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) == UINT(-1))
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        const uint64_t device = uint64_t(reinterpret_cast<uintptr_t>(raw.header.hDevice));
+        if (raw.header.dwType == RIM_TYPEMOUSE)
+        {
+            const RAWMOUSE& m = raw.data.mouse;
+            const bool relative = !(m.usFlags & MOUSE_MOVE_ABSOLUTE);
+            // Motion only with mouse look (the cursor is held then); buttons and the wheel always.
+            InputRawMouse(device, relative && g_mouseLook ? m.lLastX : 0, relative && g_mouseLook ? m.lLastY : 0,
+                (m.usButtonFlags & RI_MOUSE_WHEEL) ? short(m.usButtonData) / WHEEL_DELTA : 0, m.usButtonFlags);
+        }
+        else if (raw.header.dwType == RIM_TYPEKEYBOARD)
+        {
+            const RAWKEYBOARD& k = raw.data.keyboard;
+            // Shift, Ctrl and Alt arrive as the generic key: the scan code / E0 flag says which side.
+            int vk = k.VKey;
+            if (vk == VK_SHIFT)
+                vk = int(MapVirtualKeyW(k.MakeCode, MAPVK_VSC_TO_VK_EX));
+            else if (vk == VK_CONTROL)
+                vk = (k.Flags & RI_KEY_E0) ? VK_RCONTROL : VK_LCONTROL;
+            else if (vk == VK_MENU)
+                vk = (k.Flags & RI_KEY_E0) ? VK_RMENU : VK_LMENU;
+            if (vk > 0 && vk < 0xFF) // 0xFF: a fake key of an escaped sequence
+                InputRawKey(device, vk, !(k.Flags & RI_KEY_BREAK));
+        }
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
+    case WM_KILLFOCUS:
+        InputRawClear(); // key releases no longer arrive
+        break;
     case WM_MOUSEWHEEL:
-        MouseAccumulate(0, 0, GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA);
+        // Split keyboards: the wheel comes per mouse with WM_INPUT.
+        if (!CurrentInputSettings().splitKeyboards)
+            MouseAccumulate(0, 0, GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA);
         return 0;
     case WM_CLOSE:
         // Guest threads have no shutdown path: end the process.
@@ -202,13 +229,12 @@ static void WindowThread(DisplaySettings s)
     ShowWindow(hwnd, SW_SHOW);
     // Scripted runs (SCDA_AUTOPRESS) never take the mouse: an unattended window must not trap the cursor.
     g_mouseLook = LoadInputSettings(SettingsPath()).mouseLook && !getenv("SCDA_AUTOPRESS");
-    if (g_mouseLook)
-    {
-        RAWINPUTDEVICE rid{ 0x01 /* generic desktop */, 0x02 /* mouse */, 0, hwnd };
-        RegisterRawInputDevices(&rid, 1, sizeof(rid));
-        if (GetForegroundWindow() == hwnd)
-            HoldCursor(hwnd, true);
-    }
+    // Raw Input says which mouse and which keyboard an event is from (split screen with two of each).
+    // Legacy key and mouse messages still arrive (no RIDEV_NOLEGACY): the F1 menu reads those.
+    RAWINPUTDEVICE rid[2] = { { 0x01 /* generic desktop */, 0x02 /* mouse */, 0, hwnd }, { 0x01, 0x06 /* keyboard */, 0, hwnd } };
+    RegisterRawInputDevices(rid, 2, sizeof(rid[0]));
+    if (g_mouseLook && GetForegroundWindow() == hwnd)
+        HoldCursor(hwnd, true);
     g_hwnd = hwnd;
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0))

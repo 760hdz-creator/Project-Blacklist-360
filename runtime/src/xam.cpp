@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <input.h>
 #include <runtime.h>
 #include <settings.h>
 
@@ -286,8 +287,9 @@ SCDA_IMPORT(XamUserReadProfileSettings)
                 GuestStore32(e + 8, user);
             GuestStore32(e + 0x10, id);
             g_base[e + 0x18] = uint8_t(id >> 28);
-            if (p == 0 || !xuidCount) // shortcut: only the local profile has stored settings
-                if (LoadSetting(id, stored))
+            // Shortcut: only the local profile (user 0) has stored settings; player 2 reads the defaults.
+            if (p == 0 || !xuidCount)
+                if (!(user == 1 && !xuidCount) && LoadSetting(id, stored))
                 {
                     GuestStore32(e, 2); // XUSER_PROFILE_SETTING_SOURCE_TITLE
                     if (SettingMax(id))
@@ -325,8 +327,9 @@ SCDA_IMPORT(XamUserReadProfileSettings)
 // X_USER_PROFILE_SETTINGs as read returns them; each one is stored (see LoadSetting).
 SCDA_IMPORT(XamUserWriteProfileSettings)
 {
-    const uint32_t count = ctx.r5.u32, settings = ctx.r6.u32;
-    for (uint32_t i = 0; i < count && i < 64 && settings; i++)
+    const uint32_t user = ctx.r4.u32, count = ctx.r5.u32, settings = ctx.r6.u32;
+    // Player 2's profile (split screen) keeps nothing: its settings must not replace the local profile's.
+    for (uint32_t i = 0; user != 1 && i < count && i < 64 && settings; i++)
     {
         const uint32_t e = settings + i * 40, id = GuestLoad32(e + 0x10);
         // The title leaves the X_USER_DATA type byte 0 (TITLE_SPECIFIC writes): the id gives the type.
@@ -393,7 +396,8 @@ SCDA_IMPORT(XamNotifyCreateListener)
     if (!g_startupNotified && (mask & kNotifySystem))
     {
         g_startupNotified = true;
-        l.queue = { { kNotifySysUi, 1 }, { kNotifySysUi, 0 }, { kNotifySysSigninChanged, 1 }, { kNotifySysSigninChanged, 1 } };
+        const uint32_t users = SignedInMask();
+        l.queue = { { kNotifySysUi, 1 }, { kNotifySysUi, 0 }, { kNotifySysSigninChanged, users }, { kNotifySysSigninChanged, users } };
         SetEvent(event);
     }
     ctx.r3.u64 = handle;
@@ -412,11 +416,14 @@ void BroadcastNotification(uint32_t id, uint32_t param)
 }
 
 // XamShowSigninUI(UsersNeeded, Flags): the local profile is already signed in; like Xenia, report
-// the UI opening, the sign-in and the UI closing so the game leaves its "sign in" prompt.
+// the UI opening, the sign-in and the UI closing so the game leaves its "sign in" prompt. Split screen: the
+// title asks after player 2 pressed the join button; player 2's local profile signs in (input.h).
 SCDA_IMPORT(XamShowSigninUI)
 {
+    RuntimeLog("[xam] XamShowSigninUI(%u, 0x%X)\n", ctx.r3.u32, ctx.r4.u32);
+    SignInPlayer2();
     BroadcastNotification(kNotifySysUi, 1);
-    BroadcastNotification(kNotifySysSigninChanged, 1);
+    BroadcastNotification(kNotifySysSigninChanged, SignedInMask());
     BroadcastNotification(kNotifySysUi, 0);
     ctx.r3.u64 = kErrorSuccess;
 }
