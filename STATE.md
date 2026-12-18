@@ -24,7 +24,7 @@ Bench: `sh scratch/perf_ab.sh NAME [ENV=VALUE...]` (m1 market, Scale 1, cap off,
   Fix: VdSwap waits (max 100 ms) until the renderer took every finished frame (FrameQueue::WaitForRenderer;
   SCDA_NO_SWAP_PACE=1 = off). Dropped 835 -> 2.
 - Checked: unit tests pass; m1 frames 3000-9000 match the old mode apart from animation timing; S_AIR, S_BLO,
-  S_DET (boot726-728) reach frame 6000, 0 fatals, frames look right. NOT checked: the other 9 maps, split
+  S_DET (boot726-728) reach frame 6000, 0 fatals, frames look right. boot729-739 (S_AFB S_CHE S_CON S_FRE S_FUE S_NOU S_PAL S_QOD: 0 fatals, frames right, goggle glow correct; S_AFB and the D_Amman/D_Kigali/D_Yacht saves only show the Andersen briefing video with route_m1, at ~238 fps where it was 60). NOT checked: S_KOB, S_BAD (no saves), co-op maps in play, split
   screen, vsync on, the user's own play session. Known trade: occlusion answers are 1-2 frames late (objects
   that turn into view may show a frame late).
 
