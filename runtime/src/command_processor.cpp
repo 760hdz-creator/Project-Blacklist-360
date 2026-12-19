@@ -176,6 +176,10 @@ static uint32_t ConstantBase(uint32_t offsetType)
     return (type < 5 ? kBase[type] : 0x4000) + (offsetType & 0x7FF);
 }
 
+// A draw with a memory export pixel shader was parsed since the last fence: the title reads the exported
+// bytes (l3d visibility) behind that fence, so the renderer must write it, after the write-back.
+static bool g_exportSinceFence = false;
+
 static void SubmitDraw(DrawCall d)
 {
     {
@@ -187,6 +191,7 @@ static void SubmitDraw(DrawCall d)
     }
     d.vs = CurrentShader(ShaderType::Vertex);
     d.ps = CurrentShader(ShaderType::Pixel);
+    g_exportSinceFence |= d.ps && d.ps->memExport;
     if (IsResolve(g_shadow))
     {
         Resolve res = DecodeResolve(g_shadow);
@@ -512,10 +517,25 @@ static bool ExecutePacket(uint32_t h, const Pm4Payload& p, int depth, CpStats& s
             if (seen.insert(p(1)).second)
                 RuntimeLog("[fence] addr %08X phys %08X value %08X initiator %08X\n", p(1), GuestPhysical(p(1) & ~3u), value, p(0));
         }
-        if (cpFences)
+        // The fence behind a memory export draw stays with the renderer (FenceOrder, frame_queue.h); the frame
+        // so far is handed over at once, so the renderer reaches it without the title waiting.
+        // SCDA_EXPORT_FENCES=0: at parse time too (v0.1.3: lights and objects flickered).
+        static const bool exportFences = !getenv("SCDA_EXPORT_FENCES") || atoi(getenv("SCDA_EXPORT_FENCES")) != 0;
+        const bool exported = cpFences && exportFences && g_exportSinceFence;
+        g_exportSinceFence = false;
+        if (exported)
+            ExportFences()++;
+        if (cpFences && !exported && !(exportFences && ExportFences() > 0))
+        {
+            FenceWrittenAtParse(GuestPhysical(p(1) & ~3u));
             GpuStore(p(1), value);
+        }
         else
-            Frames().AddFence(GuestPhysical(p(1) & ~3u), GpuSwap(value, p(1)));
+        {
+            Frames().AddFence(GuestPhysical(p(1) & ~3u), GpuSwap(value, p(1)), exported);
+            if (exported)
+                Frames().FlushOpenNow();
+        }
         st.fences++;
         return true;
     }

@@ -67,7 +67,16 @@ static void LateQueryWait(PPCContext& ctx, uint8_t* base)
     static const bool late = !getenv("SCDA_LATE_QUERIES") || atoi(getenv("SCDA_LATE_QUERIES")) != 0;
     const uint32_t lr = uint32_t(ctx.lr);
     if (!late || (lr != 0x832B1E4C && lr != 0x832B1F48))
-        return Timed<1>("querywait", ctx, base, __imp__sub_832B0AD8);
+    {
+        const uint32_t q = ctx.r4.u32;
+        Timed<1>("querywait", ctx, base, __imp__sub_832B0AD8);
+        static const char* tq = getenv("SCDA_TRACE_LATEQ");
+        static const uint64_t tq0 = tq ? strtoull(tq, nullptr, 10) : 1, tq1 = tq && strchr(tq, ',') ? strtoull(strchr(tq, ',') + 1, nullptr, 10) : 0;
+        const uint64_t fr = Frames().FramesEnded();
+        if (fr >= tq0 && fr <= tq1)
+            RuntimeLog("[lateq] f %llu block q %08X blk %08X n %u owner %08X type %u = %u lr %08X\n", (unsigned long long)fr, q, GuestLoad32(q + 28), GuestLoad32(q + 148), ctx.r27.u32, GuestLoad32(ctx.r31.u32 + 4), ctx.r3.u32, lr);
+        return;
+    }
     const PPCRegister r1 = ctx.r1, r3 = ctx.r3, r4 = ctx.r4;
     const uint32_t query = r4.u32;
     // SCDA_TRACE_LATE=1: every 10 s, how the waits were answered.
@@ -90,8 +99,15 @@ static void LateQueryWait(PPCContext& ctx, uint8_t* base)
     __imp__sub_832344C8(ctx, base);
     const uint32_t status = ctx.r3.u32, value = GuestLoad32(out);
     ctx.r1 = r1;
+    // SCDA_TRACE_LATEQ=<first>,<last>: every answer in those guest frames.
+    static const char* tq = getenv("SCDA_TRACE_LATEQ");
+    static const uint64_t tq0 = tq ? strtoull(tq, nullptr, 10) : 1, tq1 = tq && strchr(tq, ',') ? strtoull(strchr(tq, ',') + 1, nullptr, 10) : 0;
+    const uint64_t fr = Frames().FramesEnded();
+    const bool tqOn = fr >= tq0 && fr <= tq1;
     if (status != 1)
     {
+        if (tqOn)
+            RuntimeLog("[lateq] f %llu ready q %08X blk %08X n %u owner %08X type %u = %u\n", (unsigned long long)fr, query, GuestLoad32(query + 28), GuestLoad32(query + 148), ctx.r27.u32, GuestLoad32(ctx.r31.u32 + 4), value);
         nReady++;
         ctx.r3.u64 = value;
         return;
@@ -100,11 +116,15 @@ static void LateQueryWait(PPCContext& ctx, uint8_t* base)
     if (GuestLoad32(query + 4) == 9 && GuestLoad32(query + 148) == 1 &&
         LatestOcclusionCount(GuestPhysical(GuestLoad32(query + 28)), samples))
     {
+        if (tqOn)
+            RuntimeLog("[lateq] f %llu late  q %08X blk %08X n %u owner %08X type %u = %u\n", (unsigned long long)fr, query, GuestLoad32(query + 28), GuestLoad32(query + 148), ctx.r27.u32, GuestLoad32(ctx.r31.u32 + 4), samples);
         nLate++;
         nVisible += samples != 0;
         ctx.r3.u64 = samples;
         return;
     }
+    if (tqOn)
+        RuntimeLog("[lateq] f %llu wait  q %08X blk %08X n %u owner %08X type %u\n", (unsigned long long)fr, query, GuestLoad32(query + 28), GuestLoad32(query + 148), ctx.r27.u32, GuestLoad32(ctx.r31.u32 + 4));
     nWaited++;
     ctx.r3 = r3;
     ctx.r4 = r4;

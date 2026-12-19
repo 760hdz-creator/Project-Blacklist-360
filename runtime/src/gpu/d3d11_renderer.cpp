@@ -4502,7 +4502,9 @@ void D3D11Renderer::ExecuteFence(const Fence& f)
     BL_ZONE("fence");
     DrawResources& r = *m_draw;
     FlushPsExport(m_context, r); // the title reads exported bytes behind a fence
-    if (r.pendingQueries.empty() && r.pendingFences.empty())
+    // CpFenceMode 2: the fences that reach the renderer are behind a memory export, not behind query counts
+    // (those come late, fence_trace.cpp): no wait for the host queries.
+    if ((r.pendingQueries.empty() || CpFenceMode() == 2) && r.pendingFences.empty())
     {
         Frames().VisibleWrite([&] { WriteFence(f); return true; });
         return;

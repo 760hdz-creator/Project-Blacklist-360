@@ -107,12 +107,49 @@ struct Fence
     uint32_t drawIndex = 0;
     uint32_t physical = 0;
     uint32_t value = 0;
+    uint64_t seq = 0;      // stream order among all fences (FenceOrder)
+    bool exported = false; // the first fence behind a memory export draw (ExportFences)
 };
+
+// CpFenceMode 2 writes fences at parse time, except behind a memory export draw: the title reads the
+// exported bytes (l3d visibility: objects and lights) behind that fence, so the renderer writes it, after the
+// write-back (FlushPsExport). Written at parse time the title read the bytes a few frames stale or half
+// updated: lights and objects flickered (v0.1.3). While such a fence is queued the fences after it are
+// queued too (a later value at the same address would pass the title's wait on the queued one); a queued
+// fence the command processor has since overtaken at parse time is not stored (the value never goes back).
+struct FenceOrder
+{
+    std::mutex mutex;
+    uint64_t seq = 0;
+    std::unordered_map<uint32_t, uint64_t> parseTime; // physical -> seq of the newest parse-time write
+};
+inline FenceOrder& Fences() { static FenceOrder o; return o; }
+inline std::atomic<int32_t>& ExportFences() { static std::atomic<int32_t> n{ 0 }; return n; } // queued, not yet written
+inline uint64_t NextFenceSeq()
+{
+    std::lock_guard lock(Fences().mutex);
+    return ++Fences().seq;
+}
+// The command processor is about to write physical at parse time (it stores after this returns, outside the
+// lock: its store takes the queue lock, which the renderer holds around WriteFence). A queued fence checked
+// before this has been stored already; one checked after is not stored.
+inline void FenceWrittenAtParse(uint32_t physical)
+{
+    std::lock_guard lock(Fences().mutex);
+    Fences().parseTime[physical] = ++Fences().seq;
+}
 
 inline void WriteFence(const Fence& f)
 {
     TimelineEvent('F', f.physical, f.value);
-    *reinterpret_cast<uint32_t*>(GuestPtr(f.physical)) = f.value;
+    {
+        std::lock_guard lock(Fences().mutex);
+        auto it = Fences().parseTime.find(f.physical);
+        if (it == Fences().parseTime.end() || it->second < f.seq)
+            *reinterpret_cast<uint32_t*>(GuestPtr(f.physical)) = f.value;
+    }
+    if (f.exported)
+        ExportFences()--;
 }
 
 struct Frame
@@ -277,12 +314,13 @@ public:
         if (end)
             m_provisional.push_back({ address, generation, m_next });
     }
-    void AddFence(uint32_t physical, uint32_t value)
+    void AddFence(uint32_t physical, uint32_t value, bool exported = false)
     {
+        const uint64_t seq = NextFenceSeq();
         std::lock_guard lock(m_mutex);
         m_lastActivity = std::chrono::steady_clock::now();
         m_openSync++;
-        m_open.fences.push_back({ uint32_t(m_open.draws.size()), physical, value });
+        m_open.fences.push_back({ uint32_t(m_open.draws.size()), physical, value, seq, exported });
     }
     // The value the newest fence not yet written (open frame, then frames waiting for the renderer)
     // will store at physical, host order like Fence::value; false when none is queued. The renderer
