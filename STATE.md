@@ -5,6 +5,25 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-19: v0.1.3 FLICKER (tester report 218076: "whole world is flickering") - FIXED, RELEASED v0.1.4 2026-12-19
+Log: Downloads\project-blacklist-360-report-218076-blacklist.log (RTX 3070, Scale 2, V-Sync off, HUB, 40 s).
+- Repro: m1_start + route_m1, cap off, any Scale or cap: consecutive frames flip dark/bright (mean luma 26 <-> 77,
+  period ~5 frames; out/shots801, 804). One light dropped out of the title's light list in the bright frames.
+- ROOT CAUSE: CpFenceMode 2 wrote EVERY fence at parse time. The title reads the l3d visibility bytes (PS
+  memexport, objects AND lights) behind a fence; the renderer wrote them back later (FlushPsExport), so the title
+  read them stale / half updated. v0.1.3 also drew 1/3 fewer draws (1256 vs 1900): part of its "x2" was that bug.
+  (SCDA_LATE_QUERIES=0 hid it: the blocking query wait synced the renderer once per frame.)
+- FIX: the first fence behind a memory export draw stays with the renderer (Fence::exported, ExportFences,
+  FenceOrder in frame_queue.h; kOpEventWriteShd in command_processor.cpp hands the open frame over at once).
+  Fences after it are queued until it is written; a queued fence the CP has since overtaken is not stored.
+  ExecuteFence does not wait for host queries in mode 2. SCDA_EXPORT_FENCES=0 = v0.1.3 behaviour.
+- Checked: boot812/813 (Scale 1) and boot816 (Scale 2): 32-48 consecutive frames at 6000 and 9000 steady;
+  205 unit tests pass. Speed (frames 6000-12000 by [frame] time, Scale 1, cap off): v0.1.3 122 fps (broken),
+  fix 74 fps, v0.1.2 57.6. ~5 partial frames per guest frame (one per export window).
+- Trace added: SCDA_TRACE_LATEQ=<first>,<last> logs every query wait answer in those guest frames.
+- NOT done: Tracy bench (tracy-capture did not connect, perf_ab fix1 has no report), other maps, HUB, 4K Scale 3
+  number. The release exe (Tracy off, update check on) was not run before publishing. Idea for the lost speed: the title waits ~5x per frame for the export fences.
+
 ## 2026-12-18: SPEED x2 (parse-time fences + late occlusion counts) - RELEASED v0.1.3 2026-12-18
 Bench: `sh scratch/perf_ab.sh NAME [ENV=VALUE...]` (m1 market, Scale 1, cap off, 60 s after 150 s, Tracy).
 - Results (out/perf/ab_*.txt): old default 57.6 fps (1% low 46.8); SCDA_LATE_QUERIES=1 alone 62.1;
