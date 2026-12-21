@@ -95,6 +95,46 @@ void MouseToAxis(int dx, int dy, float sensitivity, bool invertY, float& x, floa
     y = (invertY ? dy : -dy) * sensitivity / 50.0f;
 }
 
+static std::atomic<int> g_directDx, g_directDy;
+static std::atomic<bool> g_stickFromMouse; // player 1's right stick of the last poll came from the mouse (direct aim)
+
+bool DirectAimStickFromMouse()
+{
+    return g_stickFromMouse.load();
+}
+static std::atomic<uint64_t> g_directFrame{ 0 }; // frame + 1 of the last camera tick that used direct aim, 0 = never
+
+void DirectAimAdd(int dx, int dy)
+{
+    g_directDx += dx;
+    g_directDy += dy;
+}
+
+void DirectAimTake(int& dx, int& dy)
+{
+    dx = g_directDx.exchange(0);
+    dy = g_directDy.exchange(0);
+}
+
+void DirectAimMark(uint64_t frame)
+{
+    g_directFrame = frame + 1;
+}
+
+bool DirectAimActive()
+{
+    const uint64_t marked = g_directFrame.load();
+    return marked && Frames().FramesEnded() + 1 - marked <= 3;
+}
+
+void DirectAimDelta(int dx, int dy, float sensitivity, bool invertY, int& yaw, int& pitch, float& carryYaw, float& carryPitch)
+{
+    carryYaw += dx * sensitivity * kDirectAimUnitsPerCount;
+    carryPitch += (invertY ? dy : -dy) * sensitivity * kDirectAimUnitsPerCount;
+    yaw = int(carryYaw), pitch = int(carryPitch); // whole units; the rest carries to the next tick (slow motion adds up)
+    carryYaw -= float(yaw), carryPitch -= float(pitch);
+}
+
 static std::atomic<uint64_t> g_mouseAim{ 0 }; // two floats (x, y) of the last poll, 0 = idle
 
 bool MouseAimAxis(float& x, float& y)
@@ -716,8 +756,11 @@ SCDA_IMPORT(XamInputGetState)
     SeatKeys keys{};
     int dx = 0, dy = 0, wheel = 0;
     {
-        int sharedDx, sharedDy, sharedWheel;
-        MouseTake(sharedDx, sharedDy, sharedWheel); // drained every poll so unfocused motion never piles up
+        int sharedDx = 0, sharedDy = 0, sharedWheel = 0;
+        // Drained by every player-1 poll so unfocused motion never piles up. Only player 1 uses the shared motion: a
+        // player-2 poll draining it would lose player 1's counts (direct aim turns by every count).
+        if (seat == 0)
+            MouseTake(sharedDx, sharedDy, sharedWheel);
         std::lock_guard lock(g_deviceMutex);
         mine = g_seats[seat];
         if (!split && seat == 0)
@@ -753,6 +796,8 @@ SCDA_IMPORT(XamInputGetState)
     uint64_t aim = 0; // raw mouse aim of this poll (MouseAimAxis)
     // A scripted run ignores the keyboard and mouse, so typing elsewhere cannot leak into it.
     const bool keyboard = !scripted && GameWindowFocused() && (split ? mine.hasKeyboard : seat == 0);
+    if (seat == 0)
+        g_stickFromMouse = false; // set again below when this poll's right stick is the mouse's
     t_seatKeys = &keys;
     bool (*const down)(int) = split ? SeatKeyDown : KeyDown;
     if (keyboard)
@@ -780,6 +825,15 @@ SCDA_IMPORT(XamInputGetState)
         if (!connected || StickIdle(g.sThumbRX, g.sThumbRY, XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE))
         {
             int16_t rx = 0, ry = 0;
+            // Direct aim: player 1's shared mouse (not split keyboards, not split screen) turns the camera itself.
+            // Counts are kept only while the camera takes them (menus and cutscenes: stick path, nothing piles up).
+            const bool direct = mouse.mouseLook && mouse.mouseDirect && seat == 0 && !split && !SeatConnected(1) &&
+                DirectAimActive();
+            if (direct && !InputBlocked())
+                DirectAimAdd(dx, dy);
+            // The mouse still drives the right stick with direct aim: the game reads the stick in many places besides
+            // the camera's turn (Sam turns with the camera, the third-person orbit follows); only the camera modes'
+            // own turn from it is cancelled (DirectAimStickFromMouse, mouse_aim.cpp).
             if (mouse.mouseLook)
             {
                 int wx, wy;
@@ -794,6 +848,8 @@ SCDA_IMPORT(XamInputGetState)
                 memcpy(&hi, &ay, 4);
                 aim = (wx || wy) ? (uint64_t(hi) << 32 | lo) : 0;
             }
+            if (seat == 0)
+                g_stickFromMouse = direct && (rx || ry);
             g.sThumbRX = rx ? rx : k.sThumbRX;
             g.sThumbRY = ry ? ry : k.sThumbRY;
         }
@@ -833,10 +889,13 @@ SCDA_IMPORT(XamInputGetState)
             carryX -= float(dx), carryY -= float(dy);
             int16_t rx = 0, ry = 0;
             int wx, wy;
+            if (mouse.mouseDirect && DirectAimActive())
+                DirectAimAdd(dx, dy); // the camera takes them; the stick below still moves (see the keyboard path)
             poll.window.Add(now, dx, dy);
             poll.window.Sum(now, wx, wy);
             MouseToStick(wx, wy, mouse.EffectiveSensitivity(), mouse.mouseInvertY, rx, ry);
             g.sThumbRX = rx, g.sThumbRY = ry;
+            g_stickFromMouse = mouse.mouseDirect && DirectAimActive() && (rx || ry);
             float ax, ay;
             MouseToAxis(wx, wy, mouse.EffectiveSensitivity(), mouse.mouseInvertY, ax, ay);
             uint32_t lo, hi;

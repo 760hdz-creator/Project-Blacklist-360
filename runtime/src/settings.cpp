@@ -66,6 +66,8 @@ InputSettings LoadInputSettings(const std::filesystem::path& ini)
             s.mouseInvertY = Truthy(value);
         else if (key == "mouselinear")
             s.mouseLinear = Truthy(value);
+        else if (key == "mousedirect")
+            s.mouseDirect = Truthy(value);
         else if (key == "sticklinear")
             s.stickLinear = Truthy(value);
         else if (key == "playstationnative")

@@ -935,6 +935,8 @@ void DrawControlsPanel()
     PanelHeader("INPUT & CONTROLS", "XBOX AND PLAYSTATION PADS WORK AS THEY ARE // REMAP IN-GAME: F1");
     SettingCombo("Mouse look", "The mouse turns the camera.", "Input", "MouseLook", "1", { { "On", "1" }, { "Off", "0" } });
     SettingCombo("Invert mouse Y", nullptr, "Input", "MouseInvertY", "0", { { "Off", "0" }, { "On", "1" } });
+    SettingCombo("Raw mouse aim", "On: the mouse turns the camera directly, like a PC shooter (no top turn speed). Off: the mouse acts as the right stick.",
+                 "Input", "MouseDirect", "1", { { "On", "1" }, { "Off", "0" } });
     SettingCombo("Mouse sensitivity", nullptr, "Input", "MouseSensitivity", "1",
                  { { "0.5", "0.5" }, { "1 (default)", "1" }, { "1.5", "1.5" }, { "2", "2" }, { "3", "3" } });
     SettingCombo("Button prompts", "Auto follows the controller in use.", "Input", "ButtonPrompts", "Auto",

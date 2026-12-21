@@ -632,6 +632,29 @@
       }
     },
     {
+      "id": "mousedirect",
+      "label": "Raw mouse aim",
+      "group": "Controls",
+      "help": "The mouse turns the camera directly, like a PC shooter: no top turn speed. Off makes the mouse act as the right stick.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "Input/MouseDirect": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "Input/MouseDirect": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "Input/MouseDirect": "1"
+      }
+    },
+    {
       "id": "linear",
       "label": "Linear mouse aim",
       "group": "Controls",

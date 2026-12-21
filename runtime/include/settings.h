@@ -78,6 +78,9 @@ struct InputSettings
     // Linear mouse aim: while the keyboard/mouse is in use the camera's turn-speed curves are made linear (the
     // console curves give a half-deflected stick ~5% of the turn speed, so slow mouse moves barely turned).
     bool mouseLinear = true;
+    // [Input] MouseDirect: raw mouse aim. The mouse turns the camera directly (1:1, no stick emulation, no top
+    // turn speed, no smoothing window), like a PC shooter. Off: the mouse drives the right stick (MouseLinear applies).
+    bool mouseDirect = true;
     // Linear stick turning: the same linear curves while a controller is in use (no slow start at small
     // deflections, no turn build-up from the console accel curves). Off = console feel.
     bool stickLinear = false;

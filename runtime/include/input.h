@@ -30,6 +30,22 @@ void MouseToStick(int dx, int dy, float sensitivity, bool invertY, int16_t& rx, 
 // values; false when the mouse is idle.
 void MouseToAxis(int dx, int dy, float sensitivity, bool invertY, float& x, float& y);
 bool MouseAimAxis(float& x, float& y);
+// Direct mouse aim ([Input] MouseDirect, mouse_aim.cpp): player 1's mouse motion turns the camera mode's own
+// rotation (no stick emulation, no turn speed cap). Each poll adds its counts (DirectAimAdd); the camera update takes
+// them once per camera tick (DirectAimTake) and marks the frame it used them (DirectAimMark). While marked within the
+// last few frames (DirectAimActive), the mouse still drives the right stick for the rest of the game, but the camera
+// modes' own turn from it is cancelled (DirectAimStickFromMouse).
+void DirectAimAdd(int dx, int dy);
+void DirectAimTake(int& dx, int& dy);
+void DirectAimMark(uint64_t frame);
+bool DirectAimActive();
+// Player 1's right stick of the last poll was the mouse's (direct aim on): the camera modes ignore it for their turn.
+bool DirectAimStickFromMouse();
+// Rotator units (65536 per turn) per mouse count at sensitivity 1 and 800 DPI: 0.032 deg, the stick path's slow
+// speed (50 counts per 1/30 s = full stick = ~1.6 deg per 30 fps frame). 360 deg = 11250 counts (~36 cm at 800 DPI).
+constexpr float kDirectAimUnitsPerCount = 0.032f * 65536.0f / 360.0f;
+// Rotator change for a mouse delta: yaw right for +dx, pitch up for -dy (mouse up) unless inverted.
+void DirectAimDelta(int dx, int dy, float sensitivity, bool invertY, int& yaw, int& pitch, float& carryYaw, float& carryPitch);
 // SCDA_TRACE_LATENCY: QueryPerformanceCounter time of the first input poll since the last VdSwap (0 = none),
 // cleared by the call. VdSwap stores it in the swap packet; the renderer logs poll -> Present per frame.
 int64_t InputTakeFirstPollQpc();

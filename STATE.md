@@ -5,6 +5,49 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-21: RAW MOUSE AIM (direct camera rotation, no stick cap) - RELEASED v0.1.5 2026-12-21 (user hand-tested: "it works")
+User request: "mouse and keyboard like the PC shooters" (reference: xenia-canary-mousehook, which writes each
+game's camera rotation; it has no Splinter Cell hook). The old path was stick emulation capped at ~1.6 deg/frame.
+- How the camera works (sub_82BB25D8, r3 = camera, once per game frame): camera+108/112/116 = view pitch/yaw/roll
+  (int rotator, 65536 per turn); camera+44 = root of a camera-mode tree, each mode's vf116(r4 -> stick yaw axis
+  float = camera+1136, r5 -> pitch axis = camera+1140, r6 -> rotation) writes the rotation, then the view is eased
+  toward it. Modes by vtable: 8215C8D8 blend [vf116 sub_82B70270] children at +692/+696 (both asked every frame);
+  8215EB70 third person [sub_82B6E548]: rotation = Sam's facing base at +700/+704 + offset +804 pitch/+808 yaw
+  (+816.., +828.. two more copies), offset clamped to float degree limits yaw +180/+184 (-180..180), pitch
+  +196/+204 (-85..70); 8215F090 aim / LT [sub_82B5A9D8] adds dt x axis x rate onto the rotation it is given = the
+  view rotation is its state. The stick axes are also read by many other systems (sub_82B9EE98 and callees, from
+  sub_82BCB880): Sam turns with the camera and the orbit follows only when the STICK moves.
+- mouse_aim.cpp: DirectAimTick (pre-hook on sub_82BB25D8) adds the mouse counts since the last tick to every
+  third-person mode's offset (all 3 copies; yaw wrapped into -180..180 so a fast flick never hits the clamp,
+  pitch within the mode's limits) and to the view +108/+112 (aim mode). Tree with any other mode = plain stick
+  path ("[aim] unknown camera mode vtable"). The mouse ALSO stays the right stick (input.cpp, unchanged mapping) so
+  Sam/orbit react; hooks on sub_82B6E548 / sub_82B5A9D8 (CallWithoutMouseStick) zero the axis floats around the
+  call while DirectAimStickFromMouse() (player 1's right stick of the last poll came from the mouse): the turn is
+  the direct one only. A pad's stick is untouched.
+  First attempt wrote only the rotation with the stick idle: the camera turned in place and Sam left the screen
+  (no orbit). Writing camera+120 (saved previous rotation) did not help; feeding the stick did.
+  input.cpp: DirectAimAdd/Take/Mark/Active, g_stickFromMouse; MouseTake only on seat 0 polls (a seat-1 poll would
+  drop player 1's counts). Player 1's shared mouse only (not SplitKeyboards, not with seat 2 connected).
+  Scale kDirectAimUnitsPerCount = 0.032 deg/count x EffectiveSensitivity (= the stick path's slow speed; 360 deg
+  = 11250 counts, ~36 cm at 800 DPI, sensitivity 1).
+- Setting [Input] MouseDirect (default 1): F1 Controls "Raw mouse aim", launcher INPUT & CONTROLS (ui.cpp, compile
+  checked only), recomplauncher.json "mousedirect". Unit test direct_aim_is_linear_and_keeps_fractions (206 pass).
+- Verified (S_FUE, SCDA_FAKE_MOUSE, [direct] trace "total/units"): units = counts x 5.825 x 4.8 (the test runs read
+  the user's real settings.ini: SettingsPath uses SHGetKnownFolderPath, not the LOCALAPPDATA variable;
+  MouseSensitivity=4.80 there). Third person 400/1600/4800 counts/s: final yaw = total mod 65536 exactly, no drift,
+  Sam stays on screen and turns with the camera (boot925, 929, 931 window dumps), pitch stops at -85 / 70 deg.
+  Aim (route_ads.txt, LT): exact to 2-3 units (boot927, 932). Pad stick still turns (SCDA_AXIS_TEST, boot930).
+  Pause: no camera ticks while paused, nothing turns (boot915).
+- NOT TESTED: a real mouse by hand (scripted runs ignore it; only the fake path ran), cover (no wall at the S_FUE
+  spot: A only stands Sam up), ladders/pipes, tri-rotor, sniper zoom, other maps, co-op. Aim sensitivity = hip
+  sensitivity in degrees per count (no FOV scaling yet).
+- Probe tools kept (env only): SCDA_POKE_FILE=<file> (re-read when changed; "p addr delta" int add, "f addr delta"
+  float add, "d addr n" log words, "w/g addr" watch int/float every 10 frames, "h addr [hits]" hardware write
+  watch armed mid-run (profiler.cpp WatchArm; SCDA_WATCH_READS=1 at start = read watches), "a 40000000 x" right-X
+  axis x for 30 frames), SCDA_POKE=frame:addr:delta, SCDA_TRACE_DIRECT=1. Heap addresses differ per run: find
+  them in the same run (SCDA_DUMP_RAM, then scratch/aim_tools: yawscan.py (fields changed by a known turn),
+  camstruct.py, trip.py, ptrpath.py, back.py, ctx.py, diffdump.py).
+
 ## 2026-12-19: v0.1.3 FLICKER (tester report 218076: "whole world is flickering") - FIXED, RELEASED v0.1.4 2026-12-19
 Log: Downloads\project-blacklist-360-report-218076-blacklist.log (RTX 3070, Scale 2, V-Sync off, HUB, 40 s).
 - Repro: m1_start + route_m1, cap off, any Scale or cap: consecutive frames flip dark/bright (mean luma 26 <-> 77,

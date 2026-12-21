@@ -125,6 +125,7 @@ static uint32_t g_watchAddr[4];
 static int g_watchCount;
 static std::atomic<int> g_watchHits;
 static int g_watchMax = 40;
+static std::atomic<int> g_watchGen; // bumped by WatchArm: re-arm every thread
 
 static LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e)
 {
@@ -172,8 +173,11 @@ static LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* e)
 static void WatchThread()
 {
     std::set<DWORD> armed;
+    int gen = g_watchGen.load();
     for (;;)
     {
+        if (gen != g_watchGen.load())
+            gen = g_watchGen.load(), armed.clear();
         for (DWORD id : OtherThreads())
         {
             if (armed.count(id))
@@ -205,6 +209,19 @@ static void WatchThread()
         }
         Sleep(200);
     }
+}
+
+// Mid-run arming (SCDA_POKE_FILE "h <hex addr>"): heap addresses differ per run, so a watch is armed once the
+// address is known. Replaces the watch list with this one address and resets the hit budget.
+void WatchArm(uint32_t guestAddr, int maxHits)
+{
+    static std::once_flag started;
+    g_watchAddr[0] = guestAddr & ~3u;
+    g_watchCount = 1;
+    g_watchMax = maxHits;
+    g_watchHits = 0;
+    g_watchGen++;
+    std::call_once(started, [] { AddVectoredExceptionHandler(1, WatchHandler); std::thread(WatchThread).detach(); });
 }
 
 void WatchStart()

@@ -75,7 +75,8 @@ What works:
 - **Memory fits a real console.** A new game to the first mission stays under 400 MB, and it was tested with
   a hard 512 MB limit (the Xbox 360's total).
 - **Audio** plays in videos, cutscenes and gameplay (the video sound and the game sound are mixed together).
-- **Keyboard and mouse** use the PC version's key layout by default, and mouse look works in game.
+- **Keyboard and mouse** use the PC version's key layout by default. Raw mouse aim turns the camera directly, like a PC
+  shooter: no top turn speed, so fast flicks turn as far as you move (third person and aiming).
 - **Split-screen co-op** starts and plays: the second player joins in the game's own lobby with a second
   controller or a second keyboard and mouse (tested with a scripted second player, see PC features).
 - **DLC, Uplay rewards and Alpha gear** are unlocked from the start (their online services are gone).
@@ -214,7 +215,9 @@ default. QUIT GAME in the pause menu closes the game.
   jump / climb, Q cover, Caps Lock walk / run, right mouse aim, left mouse shoot, R reload, E interact / melee,
   middle mouse gadget, Alt mark, Ctrl execute, F goggles, Z decoy, U fire mode, 1 / 2 / 3 weapons, wheel rolls
   weapons. Mouse sensitivity, invert and your mouse's DPI (so the same hand movement turns the same on any
-  mouse). Linear mouse aim (on by default): the camera turns in proportion to your mouse movement instead of
+  mouse). Raw mouse aim (on by default): the mouse turns the camera itself, 1:1, with no stick emulation and no top
+  turn speed (the console caps the stick's turn rate; the original PC release slowed fast flicks too). Off, the
+  mouse acts as the right stick. Linear mouse aim (on by default, for that stick mode): the camera turns in proportion to your mouse movement instead of
   through the console stick curve, which made slow aiming sluggish, and at full speed from the first frame.
   Linear stick turning (off by default) does the same for controllers: no slow start when you push the right
   stick. Every action can be rebound to a key or mouse button, and controller buttons can be swapped or

@@ -450,6 +450,11 @@ void ControlsTab()
     bool invert = in.mouseInvertY;
     if (ImGui::Checkbox("Invert mouse Y", &invert))
         SaveSetting(ini, "Input", "MouseInvertY", invert ? "1" : "0"), InputSettingsChanged();
+    bool direct = in.mouseDirect;
+    if (ImGui::Checkbox("Raw mouse aim", &direct))
+        SaveSetting(ini, "Input", "MouseDirect", direct ? "1" : "0"), InputSettingsChanged();
+    Hint("On: the mouse turns the camera directly, like a PC shooter: no top turn speed, fast flicks turn as far as "
+         "you move. Off: the mouse acts as the right stick.");
     bool linear = in.mouseLinear;
     if (ImGui::Checkbox("Linear mouse aim", &linear))
         SaveSetting(ini, "Input", "MouseLinear", linear ? "1" : "0"), InputSettingsChanged();

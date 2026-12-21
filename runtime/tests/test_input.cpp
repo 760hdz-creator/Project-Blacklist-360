@@ -1,5 +1,6 @@
 #include "check.h"
 #include "guest_memory.h"
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <input.h>
@@ -98,6 +99,32 @@ TEST(mouse_motion_maps_to_right_stick)
     CHECK(dx == 5 && dy == -4 && wheel == 1);
     MouseTake(dx, dy, wheel);
     CHECK(dx == 0 && dy == 0 && wheel == 0);
+}
+
+TEST(direct_aim_is_linear_and_keeps_fractions)
+{
+    // One count = kDirectAimUnitsPerCount (~5.83 units) at sensitivity 1: 4x the counts turn 4x as far (no cap).
+    float cy = 0, cp = 0;
+    int yaw, pitch;
+    DirectAimDelta(100, 0, 1.0f, false, yaw, pitch, cy, cp);
+    CHECK(yaw == int(100 * kDirectAimUnitsPerCount) && pitch == 0);
+    cy = cp = 0;
+    int yaw4;
+    DirectAimDelta(400, 0, 1.0f, false, yaw4, pitch, cy, cp);
+    CHECK(std::abs(yaw4 - 4 * yaw) <= 4);
+    // Mouse up (-dy) pitches up; inverted, down.
+    cy = cp = 0;
+    DirectAimDelta(0, -10, 1.0f, false, yaw, pitch, cy, cp);
+    CHECK(pitch > 0);
+    cy = cp = 0;
+    DirectAimDelta(0, -10, 1.0f, true, yaw, pitch, cy, cp);
+    CHECK(pitch < 0);
+    // Slow motion: 0.1 sensitivity, one count per tick still adds up through the carry.
+    cy = cp = 0;
+    int total = 0;
+    for (int i = 0; i < 100; i++)
+        DirectAimDelta(1, 0, 0.1f, false, yaw, pitch, cy, cp), total += yaw;
+    CHECK(std::abs(total - int(100 * 0.1f * kDirectAimUnitsPerCount)) <= 1);
 }
 
 // A connected pad's resting drift must not lock out the keyboard and mouse.
