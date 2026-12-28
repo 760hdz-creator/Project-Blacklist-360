@@ -131,7 +131,7 @@ add_executable(scda
     src/xma_blacklist.cpp
     src/memtrack.cpp
     src/filemgr_trace.cpp
-    src/pause_menu.cpp
+    src/pause_menu.cpp src/language.cpp
     src/menu_mouse.cpp
     src/mouse_aim.cpp
     src/online_unlocks.cpp

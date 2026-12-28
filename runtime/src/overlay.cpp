@@ -29,6 +29,7 @@
 #include <steam_shortcut.h>
 #include <thread>
 
+extern std::string g_gameDir; // fs.cpp
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
 namespace {
@@ -274,13 +275,20 @@ void DisplayTab(DisplaySettings& s)
         Hint("Brightness of the game's normal white, menus and HUD. 200 is a good start; raise it in a bright room.");
     }
     // [General] Language (X_LANGUAGE id), saved at once, read at startup (GameLanguage).
-    static const uint32_t ids[] = { 1, 4, 3, 6, 5 };
-    const char* const languages[] = { "English", "French", "German", "Italian", "Spanish" };
-    static int language = int(std::find(std::begin(ids), std::end(ids), GameLanguage()) - std::begin(ids)) % 5;
-    if (ImGui::Combo("Language", &language, languages, 5))
-        SaveSetting(SettingsPath(), "General", "Language", languages[language]);
+    static const std::vector<uint32_t> languages = GameLanguagesOnDisc(g_gameDir);
+    static uint32_t language = ChosenGameLanguage();
+    if (ImGui::BeginCombo("Language", language ? GameLanguageName(language) : "Set in the game"))
+    {
+        if (ImGui::Selectable("Set in the game", !language))
+            language = 0, SaveSetting(SettingsPath(), "General", "Language", "Auto");
+        for (uint32_t id : languages)
+            if (ImGui::Selectable(GameLanguageName(id), id == language))
+                SaveSetting(SettingsPath(), "General", "Language", GameLanguageName(language = id));
+        ImGui::EndCombo();
+    }
     Hint("Menu, subtitle and voice language. Applies the next time the game starts. "
-         "Your disc must include the language (US/European discs: English, French, German, Spanish, Italian).");
+         "Lists the languages on your discs; voices stay English where the disc has none. "
+         "A language picked here wins over the game's own language menu.");
     // Profile name ([Profile] Name), saved when the field is left; the game reads it at sign-in.
     static char profileName[16] = {};
     static bool profileLoaded = false;

@@ -120,3 +120,15 @@ TEST(save_setting_keeps_other_lines)
     CHECK(s.scale == 2 && s.sharpening == 25);
     CHECK(!LoadUpdateSettings(p).checkOnStart);
 }
+
+TEST(languages_come_from_the_disc_text_files)
+{
+    // The USA/Europe discs carry Default\loc-*.umd, not Double Agent's Packages\Texts folders.
+    const auto dir = std::filesystem::temp_directory_path() / "bl_lang_test";
+    std::filesystem::create_directories(dir / "Default");
+    for (const char* f : { "loc-int.umd", "loc-esp.umd", "loc-nl.umd", "loc-dan.umd" })
+        std::ofstream(dir / "Default" / f) << "x";
+    CHECK(GameLanguagesOnDisc(dir) == (std::vector<uint32_t>{ 1, 5, 16 })); // Danish has no console language
+    CHECK(GameLanguagesOnDisc(dir / "missing") == std::vector<uint32_t>{ 1 });
+    CHECK(std::string(GameLanguageName(9)) == "Portuguese" && !GameLanguageName(2));
+}

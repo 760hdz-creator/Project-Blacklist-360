@@ -10,6 +10,8 @@
 #include <settings.h>
 #include <runtime.h>
 
+extern std::string g_gameDir; // fs.cpp
+
 static std::string Lower(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(tolower(c)); });
@@ -240,10 +242,23 @@ UpdateSettings LoadUpdateSettings(const std::filesystem::path& ini)
     return s;
 }
 
-// X_LANGUAGE ids the SCDA discs carry text for (Packages\Texts\ENG/FRA/DEU/ESP/ITA; no Japanese text).
-static const struct { uint32_t id; const char* name; } kLanguages[] = {
-    { 1, "English" }, { 3, "German" }, { 4, "French" }, { 5, "Spanish" }, { 6, "Italian" },
+// X_LANGUAGE ids the title maps to a text file Default\loc-<code>.umd (sub_82727C98: console language -> code).
+// The discs carry a few of them, per region. Danish, Czech and Hungarian have a text file but no console language.
+static const struct { uint32_t id; const char* name; const char* code; } kLanguages[] = {
+    { 1, "English", "int" }, { 3, "German", "deu" }, { 4, "French", "fra" }, { 5, "Spanish", "esp" }, { 6, "Italian", "ita" },
+    { 9, "Portuguese", "por" }, { 11, "Polish", "pol" }, { 12, "Russian", "rus" }, { 13, "Swedish", "swe" },
+    { 15, "Norwegian", "nor" }, { 16, "Dutch", "nl" },
 };
+
+std::vector<uint32_t> GameLanguagesOnDisc(const std::filesystem::path& gameDir)
+{
+    std::vector<uint32_t> ids;
+    std::error_code ec;
+    for (auto& l : kLanguages)
+        if (l.id == 1 || std::filesystem::is_regular_file(gameDir / "Default" / (std::string("loc-") + l.code + ".umd"), ec))
+            ids.push_back(l.id);
+    return ids;
+}
 
 const char* GameLanguageName(uint32_t id)
 {
@@ -280,7 +295,7 @@ uint32_t AudioVolumeSetting()
     return v;
 }
 
-uint32_t GameLanguage()
+uint32_t ChosenGameLanguage()
 {
     static const uint32_t id = []
     {
@@ -295,21 +310,21 @@ uint32_t GameLanguage()
             });
         if (v > 1)
         {
-            // The disc must carry the text (Packages\Texts\<code>); else English, as a console would.
-            static const char* const codes[] = { "", "ENG", "", "DEU", "FRA", "ESP", "ITA" };
-            char exe[MAX_PATH] = {};
-            GetModuleFileNameA(nullptr, exe, MAX_PATH);
-            const auto dir = std::filesystem::path(exe).parent_path() / "game" / "Packages" / "Texts" / codes[v];
-            std::error_code ec;
-            if (!std::filesystem::is_directory(dir, ec))
-            {
-                RuntimeLog("[settings] Language %s: %s missing on this disc, using English\n", GameLanguageName(v), dir.string().c_str());
-                v = 1;
-            }
+            // The disc must carry the text (Default\loc-<code>.umd); else English, as a console would.
+            const auto onDisc = GameLanguagesOnDisc(g_gameDir);
+            const bool found = std::find(onDisc.begin(), onDisc.end(), v) != onDisc.end();
+            RuntimeLog("[settings] Language %s%s\n", GameLanguageName(v), found ? "" : ": no text on this disc, using English");
+            if (!found)
+                v = 0;
         }
-        return v ? v : 1u;
+        return v;
     }();
     return id;
+}
+
+uint32_t GameLanguage()
+{
+    return std::max(ChosenGameLanguage(), 1u);
 }
 
 bool SaveSetting(const std::filesystem::path& ini, const std::string& section, const std::string& key, const std::string& value)

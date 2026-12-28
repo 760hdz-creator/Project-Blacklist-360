@@ -104,11 +104,13 @@ UpdateSettings LoadUpdateSettings(const std::filesystem::path& ini);
 uint32_t AudioVolumeSetting();
 // Applies a master volume (0..1) to the host output now (audio.cpp).
 void AudioSetVolume(float volume);
-// [General] Language=English|French|German|Spanish|Italian (or the X_LANGUAGE number):
+// [General] Language=English|French|Spanish|Dutch|... (settings.cpp kLanguages, or the X_LANGUAGE number):
 // the console language the title is told (XGetLanguage, XCONFIG_USER_LANGUAGE). Default English (1).
 // Applies on the next start. Env SCDA_LANGUAGE overrides (tests).
 uint32_t GameLanguage();
-const char* GameLanguageName(uint32_t id); // "English" .. ; nullptr if not one the disc can carry
+uint32_t ChosenGameLanguage(); // the setting alone: 0 = not set (or not on the disc), the save's language stays (language.cpp)
+const char* GameLanguageName(uint32_t id); // "English" .. ; nullptr if not one the title knows
+std::vector<uint32_t> GameLanguagesOnDisc(const std::filesystem::path& gameDir); // X_LANGUAGE ids with text there; English always
 // Writes key=value into [section], replacing the key's line (any case) or adding it (and the
 // section). Other lines are kept as they are. Written to a temporary file, then renamed over.
 bool SaveSetting(const std::filesystem::path& ini, const std::string& section, const std::string& key, const std::string& value);
