@@ -475,6 +475,7 @@ public:
         m_rendering = true;
         out = std::move(m_done.front());
         m_done.pop_front();
+        m_renderingFrame = out.stats.frame;
         m_frameTaken.notify_all();
         return true;
     }
@@ -493,12 +494,17 @@ public:
             return true;
         });
     }
-    // Returns true once the renderer has finished every frame handed over, false after timeout. It reads guest
-    // textures while it runs, so memory those frames use must keep its bytes until then (GuestAllocPhysical).
-    bool WaitForIdle(std::chrono::milliseconds timeout)
+    // Returns true once the renderer has finished every guest frame closed before this call, false after timeout. It
+    // reads guest textures while it runs, so memory those frames use must keep its bytes until then
+    // (WaitForFreedPhysical). Later frames do not count: while another thread keeps submitting it is never idle.
+    bool WaitForClosedFrames(std::chrono::milliseconds timeout)
     {
         std::unique_lock lock(m_mutex);
-        return m_frameTaken.wait_for(lock, timeout, [&] { return m_done.empty() && !m_rendering; });
+        const uint64_t end = m_next;
+        return m_frameTaken.wait_for(lock, timeout, [&]
+        {
+            return (m_done.empty() || m_done.front().stats.frame >= end) && (!m_rendering || m_renderingFrame >= end);
+        });
     }
     // Frames closed so far: the next frame's FrameStats::frame (SCDA_DUMP_FRAME / SCDA_AUTOPRESS clock).
     uint64_t FramesEnded() const
@@ -628,8 +634,9 @@ private:
 
     mutable std::mutex m_mutex;
     std::condition_variable m_frameReady; // m_done got a Frame (WaitForFrame)
-    std::condition_variable m_frameTaken; // the renderer took a Frame (WaitForRenderer) or ran out of them (WaitForIdle)
+    std::condition_variable m_frameTaken; // the renderer took a Frame (WaitForRenderer) or ran out of them (WaitForClosedFrames)
     bool m_rendering = false;             // the renderer works on the frame it took last
+    uint64_t m_renderingFrame = 0;        // that frame's FrameStats::frame
     size_t m_max;
     Frame m_open;
     struct Latest

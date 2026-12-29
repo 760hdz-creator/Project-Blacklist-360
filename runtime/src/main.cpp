@@ -153,8 +153,8 @@ static void WaitForFreedPhysical(uint32_t base, uint32_t size)
     // Swaps still in the ring first, then the frames they closed. Bounded: a stopped renderer must not hang the title.
     for (int i = 0; i < 50 && Frames().FramesEnded() < swap; i++)
         Sleep(1);
-    const bool idle = Frames().WaitForIdle(std::chrono::milliseconds(50));
-    if (idle)
+    const bool drawn = Frames().WaitForClosedFrames(std::chrono::milliseconds(50));
+    if (drawn)
     {
         std::lock_guard lock(g_freedMutex); // drawn: these blocks need no second wait
         std::erase_if(g_freedPhysical, [&](const FreedBlock& f) { return f.swap <= swap; });
@@ -164,7 +164,7 @@ static void WaitForFreedPhysical(uint32_t base, uint32_t size)
     static std::atomic<int> logged = 0;
     if (logged++ < 200)
         RuntimeLog("[mem] reused physical 0x%08X+0x%X: waited %.1f ms for the renderer%s\n", base, size,
-            double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(freq.QuadPart), idle ? "" : " (timeout)");
+            double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(freq.QuadPart), drawn ? "" : " (timeout)");
 }
 
 static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align, bool quiet = false)
