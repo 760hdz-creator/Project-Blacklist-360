@@ -150,10 +150,11 @@ static void WaitForFreedPhysical(uint32_t base, uint32_t size)
     }
     LARGE_INTEGER t0, t1, freq;
     QueryPerformanceCounter(&t0);
-    // Swaps still in the ring first, then the frames they closed. Bounded: a stopped renderer must not hang the title.
+    // Swaps still in the ring first, then the frames they closed (one can take 100+ ms while a level loads). Bounded: a
+    // stopped renderer must not hang the title.
     for (int i = 0; i < 50 && Frames().FramesEnded() < swap; i++)
         Sleep(1);
-    const bool drawn = Frames().WaitForClosedFrames(std::chrono::milliseconds(50));
+    const bool drawn = Frames().WaitForClosedFrames(std::chrono::milliseconds(500));
     if (drawn)
     {
         std::lock_guard lock(g_freedMutex); // drawn: these blocks need no second wait

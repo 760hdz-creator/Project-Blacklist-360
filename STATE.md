@@ -11,7 +11,7 @@ Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp +
   that last frame to draw. Zero planes = RGB 0 135 0. Not a fence bug (also with SCDA_CP_FENCES=0
   SCDA_LATE_QUERIES=0). Repro: any boot, guest frames 119/239/359/509 (the logo videos). Fix: main.cpp
   WaitForFreedPhysical: a block freed in the last 3 swaps is cleared only after the renderer finished the closed
-  frames (max ~100 ms; 5-25 ms at a video change, some 50 ms timeouts while a level loads). boot984: 0 green frames, boot985
+  frames (max ~550 ms; 5-25 ms at a video change, up to ~150 ms while a level loads). boot1002, 1004: 0 green frames, boot1003
   (SCDA_NO_REUSE_WAIT=1): 4. SCDA_WATCH_GREEN=1 logs + dumps green frames. The reporter saw it "while playing":
   only the logo videos were reproduced, so ask them to confirm.
 - GitHub #5: Spanish FIXED (2e60acc, language.cpp): the save's language bytes won over the setting; loc-*.umd files on
