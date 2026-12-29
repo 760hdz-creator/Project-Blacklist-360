@@ -5,6 +5,30 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
+## 2026-12-28: OPEN ISSUES (GitHub #2, #5, #6, forge #1) - committed locally, NOT pushed or released
+- Forge #1 "dark green screen": FIXED (ee6ec84 + follow-up). The title frees a video's YUV planes right after its last frame
+  and allocates the next video's at the same address; our allocator cleared the block while the renderer still had
+  that last frame to draw. Zero planes = RGB 0 135 0. Not a fence bug (also with SCDA_CP_FENCES=0
+  SCDA_LATE_QUERIES=0). Repro: any boot, guest frames 119/239/359/509 (the logo videos). Fix: main.cpp
+  WaitForFreedPhysical: a block freed in the last 3 swaps is cleared only after the renderer finished the closed
+  frames (max ~100 ms; 5-25 ms at a video change, some 50 ms timeouts while a level loads). boot984: 0 green frames, boot985
+  (SCDA_NO_REUSE_WAIT=1): 4. SCDA_WATCH_GREEN=1 logs + dumps green frames. The reporter saw it "while playing":
+  only the logo videos were reproduced, so ask them to confirm.
+- GitHub #5: Spanish FIXED (2e60acc, language.cpp): the save's language bytes won over the setting; loc-*.umd files on
+  the disc decide what F1 lists. Verified in menus (boot943), not in a mission. Portuguese/Czech/Hungarian: that
+  disc has another xex (launcher checks BL_EXPECTED_IMAGE), needs its own recompile. Do not loosen the hash check.
+- GitHub #2 (32:9): already works with Ultrawide=1 (boot942, 2560x720): world Hor+, HUD stretched 2x.
+- GitHub #6 (light patches move with the camera): NOT REPRODUCED. Filed 2026-12-20, a day after v0.1.4; version unknown.
+  Current vs old fences/queries look the same on S_CHE S_NOU S_CON S_DET S_BLO S_PAL S_FRE S_AIR (boot950-965); S_QOD was black.
+  The shots show a 4E side mission (hack / capture, 1/3).
+  Also normal: Pakistani Embassy (D_Sanaa, one still view, boot999). S_BAD opens in the drone sequence. Next: get the
+  mission name, version, log and settings from the reporter, then compare with SCDA_LATE_QUERIES=0 / SCDA_CP_FENCES=0 there.
+- Side mission from boot in ~8500 frames: save scratch/saves/hub_4e + scratch/route_hub_ye.txt (RETURN TO PALADIN, SMI,
+  4E filter, stick to Yemen, briefing, B = launch). UK (Hawkins Seafort): stick LX=-0.9:32 LY=0.9:28. The travel_trace.cpp
+  hooks are Conviction's and never fire in Blacklist. Two games at once ran the PC out of memory (4.9 GB each): run one.
+- Test notes: SCDA_SETTINGS=<ini> is REQUIRED in test runs, else the user's settings (primary monitor) are used.
+  save_map.py cannot make D_* saves (name length moves every offset). SMI map: scratch/route_smi.txt.
+
 ## 2026-12-21: RAW MOUSE AIM (direct camera rotation, no stick cap) - RELEASED v0.1.5 2026-12-21 (user hand-tested: "it works")
 User request: "mouse and keyboard like the PC shooters" (reference: xenia-canary-mousehook, which writes each
 game's camera rotation; it has no Splinter Cell hook). The old path was stick emulation capped at ~1.6 deg/frame.
