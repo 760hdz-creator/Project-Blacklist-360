@@ -459,11 +459,20 @@ public:
         std::unique_lock lock(m_mutex);
         m_frameReady.wait_for(lock, timeout, [&] { return !m_done.empty(); });
     }
+    // The renderer thread's only way to get work: asking for the next frame means the last one is finished.
     bool PopFrame(Frame& out)
     {
         std::lock_guard lock(m_mutex);
         if (m_done.empty())
+        {
+            if (m_rendering)
+            {
+                m_rendering = false;
+                m_frameTaken.notify_all();
+            }
             return false;
+        }
+        m_rendering = true;
         out = std::move(m_done.front());
         m_done.pop_front();
         m_frameTaken.notify_all();
@@ -483,6 +492,13 @@ public:
                     return false;
             return true;
         });
+    }
+    // Returns true once the renderer has finished every frame handed over, false after timeout. It reads guest
+    // textures while it runs, so memory those frames use must keep its bytes until then (GuestAllocPhysical).
+    bool WaitForIdle(std::chrono::milliseconds timeout)
+    {
+        std::unique_lock lock(m_mutex);
+        return m_frameTaken.wait_for(lock, timeout, [&] { return m_done.empty() && !m_rendering; });
     }
     // Frames closed so far: the next frame's FrameStats::frame (SCDA_DUMP_FRAME / SCDA_AUTOPRESS clock).
     uint64_t FramesEnded() const
@@ -612,7 +628,8 @@ private:
 
     mutable std::mutex m_mutex;
     std::condition_variable m_frameReady; // m_done got a Frame (WaitForFrame)
-    std::condition_variable m_frameTaken; // the renderer took a Frame (WaitForRenderer)
+    std::condition_variable m_frameTaken; // the renderer took a Frame (WaitForRenderer) or ran out of them (WaitForIdle)
+    bool m_rendering = false;             // the renderer works on the frame it took last
     size_t m_max;
     Frame m_open;
     struct Latest

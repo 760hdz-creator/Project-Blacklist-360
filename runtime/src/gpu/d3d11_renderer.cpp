@@ -5692,6 +5692,29 @@ void D3D11Renderer::Present(const Frame& frame)
             }
             lastLuma = std::move(luma);
         }
+        // SCDA_WATCH_GREEN=1: log and dump (first 20) each presented frame that is over a quarter pure green: a video
+        // whose YUV planes read as zero (Y = U = V = 0 is RGB 0 135 0), forge issue #1.
+        static const bool watchGreen = getenv("SCDA_WATCH_GREEN") != nullptr;
+        if (watchGreen && shown)
+        {
+            D3D11_TEXTURE2D_DESC td;
+            shown->GetDesc(&td);
+            const std::vector<uint32_t> texels = ReadTarget(m_device, m_context, shown);
+            uint32_t green = 0, all = 0;
+            for (uint32_t y = 0; y < td.Height; y += 8)
+                for (uint32_t x = 0; x < td.Width; x += 8, all++)
+                {
+                    const uint32_t c = texels[size_t(y) * td.Width + x], g = (c >> 8) & 0xFF;
+                    green += g > 40 && ((c >> 16) & 0xFF) * 4 < g && (c & 0xFF) * 4 < g;
+                }
+            static uint32_t dumps = 0;
+            if (green * 4 > all)
+            {
+                RuntimeLog("[green] guest frame %llu: %u%% green, fb %08X\n", (unsigned long long)frame.stats.frame, green * 100 / all, frame.frontbuffer);
+                if (dumps++ < 20)
+                    Dump("green_" + std::to_string(frame.stats.frame) + ".bmp", shown, true);
+            }
+        }
         if (shownSrv)
             Blit(shownSrv);
         else

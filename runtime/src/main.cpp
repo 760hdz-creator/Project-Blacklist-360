@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <unordered_map>
 #include <string>
@@ -17,6 +18,7 @@
 #include <gpu/d3d11_renderer.h>
 #include <gpu/draw_state.h>
 #include <gpu/frame_queue.h>
+#include <gpu_state.h>
 #include <guest_heap.h>
 #include <input.h>
 #include <host_window.h>
@@ -118,6 +120,53 @@ static void DumpAllocTags()
         RuntimeLog("[mem]   tag %08X: %llu KB in %u blocks\n", v[i].first, (unsigned long long)(v[i].second.first >> 10), v[i].second.second);
 }
 
+// Physical blocks the title freed in the last kFreedSwaps swaps. The renderer reads textures from guest memory when
+// it draws, up to two swaps after the title built the frame, so clearing such a block for its next owner can blank
+// a texture of a frame not drawn yet: the last frame of each video read zeroed YUV planes and showed solid green
+// (forge issue #1). SCDA_NO_REUSE_WAIT=1: clear at once (old).
+struct FreedBlock { uint32_t base, size; uint64_t swap; };
+static std::mutex g_freedMutex;
+static std::vector<FreedBlock> g_freedPhysical;
+constexpr uint64_t kFreedSwaps = 3;
+
+static void NoteFreedPhysical(uint32_t base, uint32_t size)
+{
+    const uint64_t swap = Gpu().swapsSubmitted.load();
+    std::lock_guard lock(g_freedMutex);
+    std::erase_if(g_freedPhysical, [&](const FreedBlock& f) { return f.swap + kFreedSwaps < swap; });
+    g_freedPhysical.push_back({ base, size, swap });
+}
+
+// Before a physical block is cleared: if part of it was just freed, let the renderer finish the submitted frames.
+static void WaitForFreedPhysical(uint32_t base, uint32_t size)
+{
+    static const bool off = getenv("SCDA_NO_REUSE_WAIT") != nullptr;
+    const uint64_t swap = Gpu().swapsSubmitted.load();
+    {
+        std::lock_guard lock(g_freedMutex);
+        if (off || std::none_of(g_freedPhysical.begin(), g_freedPhysical.end(), [&](const FreedBlock& f)
+                { return f.swap + kFreedSwaps >= swap && f.base < base + size && base < f.base + f.size; }))
+            return;
+    }
+    LARGE_INTEGER t0, t1, freq;
+    QueryPerformanceCounter(&t0);
+    // Swaps still in the ring first, then the frames they closed. Bounded: a stopped renderer must not hang the title.
+    for (int i = 0; i < 50 && Frames().FramesEnded() < swap; i++)
+        Sleep(1);
+    const bool idle = Frames().WaitForIdle(std::chrono::milliseconds(50));
+    if (idle)
+    {
+        std::lock_guard lock(g_freedMutex); // drawn: these blocks need no second wait
+        std::erase_if(g_freedPhysical, [&](const FreedBlock& f) { return f.swap <= swap; });
+    }
+    QueryPerformanceCounter(&t1);
+    QueryPerformanceFrequency(&freq);
+    static std::atomic<int> logged = 0;
+    if (logged++ < 200)
+        RuntimeLog("[mem] reused physical 0x%08X+0x%X: waited %.1f ms for the renderer%s\n", base, size,
+            double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(freq.QuadPart), idle ? "" : " (timeout)");
+}
+
 static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align, bool quiet = false)
 {
     if (align < 16)
@@ -142,6 +191,8 @@ static uint32_t TitleHeapAlloc(GuestHeap& heap, uint32_t size, uint32_t align, b
         }
         return 0;
     }
+    if (heap.Lo() == 0xA0000000)
+        WaitForFreedPhysical(addr, size);
     memset(g_base + addr, 0, size);
     GuestAllocations().Add(addr, size);
     if (heap.Lo() == 0x40000000 || heap.Lo() == 0x10000000)
@@ -180,7 +231,11 @@ void GuestFreeVirtual(uint32_t base, uint32_t size)
         g_tags.erase(it);
     }
 }
-void GuestFreePhysical(uint32_t base, uint32_t size) { g_physicalHeap.Free(base, size ? size : 16); }
+void GuestFreePhysical(uint32_t base, uint32_t size)
+{
+    NoteFreedPhysical(base, size); // before Free: another thread may get the block at once
+    g_physicalHeap.Free(base, size ? size : 16);
+}
 uint32_t GuestTitleAllocatedBytes()
 {
     return uint32_t(GuestAllocations().BytesIn(0x10000000, 0x7F000000) + GuestAllocations().BytesIn(0xA0000000, 0xC0000000));

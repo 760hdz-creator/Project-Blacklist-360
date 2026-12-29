@@ -153,6 +153,20 @@ TEST(frame_queue_drops_oldest_when_full)
     CHECK_EQ(q.Dropped(), 2ull);
 }
 
+TEST(wait_for_idle_covers_the_frame_being_rendered)
+{
+    FrameQueue q(3);
+    Frame f;
+    const std::chrono::milliseconds now(0);
+    CHECK(q.WaitForIdle(now));
+    q.EndFrame();
+    CHECK(!q.WaitForIdle(now)); // queued
+    CHECK(q.PopFrame(f));
+    CHECK(!q.WaitForIdle(now)); // taken, still being rendered (it reads guest textures)
+    CHECK(!q.PopFrame(f));      // the renderer asks for more: the last frame is done
+    CHECK(q.WaitForIdle(now));
+}
+
 TEST(end_frame_counts_stats)
 {
     FrameQueue q(3);
