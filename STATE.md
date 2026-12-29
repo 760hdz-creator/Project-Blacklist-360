@@ -5,7 +5,7 @@ Sister project: G:\Project Blacklist (PS3 version, PAUSED 2026-12-01; its STATE.
 Toolchain: same as G:\Project Zero (Conviction 360): XenonRecomp + XenosRecomp + forked HLE runtime
 (G:\Project Zero CLAUDE.md section 4 and its tools/ are the reference).
 
-## 2026-12-28: OPEN ISSUES (GitHub #2, #5, #6, forge #1) - committed locally, NOT pushed or released
+## 2026-12-28: OPEN ISSUES (GitHub #2, #5, #6, forge #1) - RELEASED v0.1.6 2026-12-28
 - Forge #1 "dark green screen": FIXED (ee6ec84 + follow-up). The title frees a video's YUV planes right after its last frame
   and allocates the next video's at the same address; our allocator cleared the block while the renderer still had
   that last frame to draw. Zero planes = RGB 0 135 0. Not a fence bug (also with SCDA_CP_FENCES=0
